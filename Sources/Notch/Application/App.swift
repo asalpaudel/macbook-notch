@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var settings: NSWindow?
   var shortcut: QuickNoteShortcut!
   var screenshots: Screenshots!
+  var manualPrivacy = UserDefaults.standard.bool(forKey: "manualPrivacy")
   let banners = BannerMonitor()
   var screenshotsActive = false
   var count = 0
@@ -40,7 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     screenshotsActive = prefs.bool(forKey: "screenshots")
     screenshots.enable(screenshotsActive)
     if CommandLine.arguments.contains("--enable-login") {
-      let error = LoginItem.change(true)
+      let moving =
+        CommandLine.arguments.contains("--migrate-login") && SMAppService.mainApp.status == .enabled
+      let error = (moving ? LoginItem.change(false) : nil) ?? LoginItem.change(true)
       print(error ?? "Launch at login enabled: \(SMAppService.mainApp.status == .enabled)")
       fflush(stdout)
     }
@@ -48,14 +51,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     panel.session.hideMessage = prefs.bool(forKey: "private")
     store.onTimerEnd = { [weak self] in self?.panel.session.focus = false }
     status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    status.button?.image = NSImage(
-      systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: "MacBook Notch"
-    )
+    status.button?.image = StatusMark.image
     status.button?.toolTip = "MacBook Notch"
     let menu = NSMenu()
     menu.delegate = self
     status.menu = menu
-    store.player.refresh()
+    applyPrivacy()
+    if !prefs.bool(forKey: "didIntroduce") && !panel.shielded {
+      prefs.set(true, forKey: "didIntroduce")
+      if !FileManager.default.fileExists(atPath: store.root.appending(path: "library.json").path) {
+        store.show(
+          Notice(
+            title: "MacBook Notch", text: "Hover here to open. Click the waveform for settings.",
+            tab: .music))
+      }
+    }
+    if !panel.shielded { store.player.refresh() }
     store.agenda.refreshCalendar()
     store.agenda.refreshReminders()
     NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main)
@@ -70,17 +81,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       self, selector: #selector(lock), name: .init("com.apple.screenIsLocked"), object: nil)
     DistributedNotificationCenter.default().addObserver(
       self, selector: #selector(unlock), name: .init("com.apple.screenIsUnlocked"), object: nil)
-    let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(reposition), name: NSWorkspace.activeSpaceDidChangeNotification,
+      object: nil)
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(reposition), name: NSWorkspace.didWakeNotification, object: nil)
+    for name in ["com.spotify.client.PlaybackStateChanged", "com.apple.Music.playerInfo"] {
+      DistributedNotificationCenter.default().addObserver(
+        self, selector: #selector(playbackChanged), name: .init(name), object: nil)
+    }
+    for name in [
+      NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+    ] {
+      NSWorkspace.shared.notificationCenter.addObserver(
+        self, selector: #selector(playerChanged(_:)), name: name, object: nil)
+    }
+    let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+    ReleaseManager.shared.checkIfDue()
+    timer.tolerance = 0.1
     RunLoop.main.add(timer, forMode: .common)
+  }
+  @objc func playerChanged(_ note: Notification) {
+    guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+      Source.allCases.contains(where: { $0.id == app.bundleIdentifier })
+    else { return }
+    playbackChanged()
+  }
+  private var pendingRefresh: DispatchWorkItem?
+  @objc func playbackChanged() {
+    pendingRefresh?.cancel()
+    let update = DispatchWorkItem { [weak self] in
+      guard let self, !self.panel.locked, !self.panel.shielded, self.panel.active else { return }
+      self.store.player.refresh()
+    }
+    pendingRefresh = update
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: update)
   }
   func tick() {
     guard !panel.locked else { return }
     count += 1
+    if panel.shielded {
+      store.expire(Date())
+      if let end = store.data.end, end <= Date() { store.stop() }
+      return
+    }
     store.tick()
+    if !store.mixer.levels.isEmpty || panel.session.toolPage == .mixer { store.mixer.refresh() }
     events.sample()
+    panel.sample()
+    let low = ProcessInfo.processInfo.isLowPowerModeEnabled
+    if store.player.lowPower != low { store.player.lowPower = low }
     store.player.spectrum.update(
       prefs.bool(forKey: "spectrum") && store.player.track?.playing == true && panel.active
-        && !panel.suppressed)
+        && !panel.suppressed && panel.session.showsWave
+        && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     if count % 2 == 1 {
       panel.checkFullscreen()
       store.developer.check(store)
@@ -90,8 +144,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       screenshots.enable(screenshotsActive)
     }
     if panel.active { banners.check(store) }
-    if count % 7 == 1 { store.player.refresh() }
-    if count % 60 == 1 {
+    let browser =
+      store.player.source?.browser == true
+      || (store.player.automatic && prefs.bool(forKey: "browserDetection"))
+    let mediaInterval =
+      panel.session.opened && panel.session.tab == .music ? 5 : (browser ? 10 : 30)
+    if count % mediaInterval == 1 && panel.active { store.player.refresh() }
+    if count % 3600 == 0 { ReleaseManager.shared.checkIfDue() }
+    if count % 30 == 1 {
       store.agenda.refreshCalendar()
       store.agenda.refreshReminders()
       let hours = prefs.integer(forKey: "cleanup")
@@ -110,15 +170,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func screen() -> NSScreen? {
     let screens = NSScreen.screens
     if let id = prefs.string(forKey: "display"),
-      let saved = screens.first(where: { $0.localizedName == id })
+      let saved = screens.first(where: { $0.profileID == id || $0.localizedName == id })
     {
       return saved
     }
     return screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? screens.first
   }
-  @objc func reposition() { if let screen = screen() { panel.position(screen) } }
+  @objc func reposition() {
+    if let screen = screen() { panel.position(screen) }
+    applyPrivacy()
+  }
+  @objc func togglePrivacy() {
+    manualPrivacy.toggle()
+    prefs.set(manualPrivacy, forKey: "manualPrivacy")
+    applyPrivacy()
+  }
+  func applyPrivacy() {
+    let mirrored =
+      prefs.bool(forKey: "mirrorPrivacy")
+      && NSScreen.screens.contains { CGDisplayIsInMirrorSet($0.displayID) != 0 }
+    let hide = manualPrivacy || mirrored || store.recording.active
+    if store.recording.active {
+      let image = NSImage(
+        systemSymbolName: "stop.circle.fill", accessibilityDescription: "Stop recording")
+      image?.isTemplate = true
+      status.button?.image = image
+      status.button?.contentTintColor = .systemRed
+    } else {
+      status.button?.contentTintColor = nil
+      status.button?.image =
+        hide
+        ? NSImage(systemSymbolName: "eye.slash", accessibilityDescription: "Privacy mode")
+        : StatusMark.image
+    }
+    guard panel.shielded != hide else { return }
+    panel.shielded = hide
+    panel.session.stickies.hide(hide)
+    if hide {
+      store.mixer.reset()
+      store.player.spectrum.update(false)
+      store.notice = nil
+      store.call = nil
+      panel.session.close()
+      panel.panel.orderOut(nil)
+      panel.basket.orderOut(nil)
+      developer?.orderOut(nil)
+      settings?.orderOut(nil)
+      screenshots.enable(false)
+      screenshotsActive = false
+    } else {
+      store.notice = nil
+      store.call = nil
+      store.history.skipCurrent()
+      if let screen = screen() { panel.position(screen) }
+    }
+  }
+  @objc func palette() {
+    guard !panel.shielded else { return }
+    open()
+    panel.session.tools(.palette)
+  }
+  @objc func activities() {
+    guard !panel.shielded else { return }
+    open()
+    panel.session.tools(.activities)
+  }
+  @objc func timers() {
+    guard !panel.shielded else { return }
+    open()
+    panel.session.tools(.timers)
+  }
+  @objc func record() {
+    if store.recording.active { store.recording.stop() } else { store.recording.start(store) }
+  }
   @objc func lock() {
+    store.mixer.reset()
     store.player.spectrum.update(false)
+    store.recording.stop()
     panel.locked = true
     store.call = nil
     store.notice = nil
@@ -131,6 +259,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     reposition()
   }
   func applicationWillTerminate(_ notification: Notification) {
+    panel?.session.store.recording.stop()
+    panel?.session.store.mixer.reset()
     panel?.session.store.player.spectrum.update(false)
     panel?.session.store.flush()
   }
@@ -140,6 +270,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
       item.target = self
     }
+    if store.recording.active {
+      add("Stop recording", #selector(record))
+      return
+    }
+    add(manualPrivacy ? "Turn off privacy mode" : "Turn on privacy mode", #selector(togglePrivacy))
+    if panel.shielded {
+      add("Settings…", #selector(configure))
+      add("Quit MacBook Notch", #selector(quit))
+      return
+    }
+    menu.addItem(.separator())
+    add("Quick actions and calculator", #selector(palette), "k")
+    add("Live activities", #selector(activities))
+    add("Timers", #selector(timers))
+    add("Record main display…", #selector(record))
+    menu.addItem(.separator())
     add("Open MacBook Notch", #selector(open))
     add("Quick note", #selector(note), "n")
     add("Floating basket", #selector(basket))
@@ -150,6 +296,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     add("Settings…", #selector(configure), ",")
     menu.addItem(.separator())
     add("Quit MacBook Notch", #selector(quit), "q")
+  }
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
+  {
+    if panel.shielded { configure() } else { open() }
+    return true
   }
   @objc func toggle() {
     panel.active.toggle()
@@ -168,6 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     panel.panel.makeKeyAndOrderFront(nil)
   }
   @objc func note() {
+    guard !panel.shielded else { return }
     open()
     panel.session.newNote()
   }

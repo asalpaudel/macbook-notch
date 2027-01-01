@@ -18,15 +18,17 @@ struct ClipsView: View {
   let session: Session
   @State private var query = ""
   @State private var pinned = false
+  @State private var images = false
   var body: some View {
     let store = session.store
     let items = store.history.clips.filter {
-      (!pinned || $0.pinned)
+      (!images || $0.image != nil) && (!pinned || $0.pinned)
         && (query.isEmpty || ($0.text ?? "Image").localizedCaseInsensitiveContains(query))
     }
     ZStack {
       line("Clipboard", 15, .semibold).left(24, 19, 105)
       if store.history.enabled {
+        tool("Images only", "photo", 14, images ? .sky : .ash) { images.toggle() }.at(330, 19)
         tool("Pinned only", pinned ? "pin.fill" : "pin", 13, pinned ? .sky : .ash) {
           pinned.toggle()
         }.at(359, 19)
@@ -62,6 +64,28 @@ struct ClipsView: View {
                 Button(clip.pinned ? "Unpin" : "Pin") {
                   if let i = store.history.clips.firstIndex(where: { $0.id == clip.id }) {
                     store.history.clips[i].pinned.toggle()
+                  }
+                }
+                if let image = clip.image {
+                  Button("Save image to Shelf") {
+                    do {
+                      let folder = store.root.appending(path: "Drops")
+                      try FileManager.default.createDirectory(
+                        at: folder, withIntermediateDirectories: true)
+                      let url = folder.appending(path: "Clipboard-" + clip.id.uuidString + ".png")
+                      guard let data = image.tiffRepresentation,
+                        let png = NSBitmapImageRep(data: data)?.representation(
+                          using: .png, properties: [:])
+                      else { throw OperationFailure("Image unavailable") }
+                      if !FileManager.default.fileExists(atPath: url.path) {
+                        try png.write(to: url, options: .withoutOverwriting)
+                      }
+                      store.data.add([url])
+                      session.open(.shelf)
+                    } catch {
+                      store.show(
+                        .init(title: "Image", text: error.localizedDescription, tab: .clips))
+                    }
                   }
                 }
                 if let t = clip.text { Button("New note") { session.newNote(t) } }

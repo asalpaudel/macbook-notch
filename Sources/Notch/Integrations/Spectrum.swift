@@ -2,6 +2,18 @@ import CoreAudio
 import SwiftUI
 
 enum ArtworkColor {
+  static func thumbnail(_ data: Data) -> NSImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let image = CGImageSourceCreateThumbnailAtIndex(
+        source, 0,
+        [
+          kCGImageSourceCreateThumbnailFromImageAlways: true,
+          kCGImageSourceCreateThumbnailWithTransform: true,
+          kCGImageSourceThumbnailMaxPixelSize: 240,
+        ] as CFDictionary)
+    else { return nil }
+    return NSImage(cgImage: image, size: .zero)
+  }
   static func tint(_ image: NSImage?) -> Color {
     guard let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
       let ctx = CGContext(
@@ -34,6 +46,7 @@ enum ArtworkColor {
   @ObservationIgnored private var tap: AnyObject?
   func update(_ enabled: Bool) {
     guard enabled else {
+      guard tap != nil || levels != nil || problem != nil else { return }
       tap = nil
       levels = nil
       problem = nil
@@ -57,18 +70,9 @@ enum ArtworkColor {
   static func bands(_ samples: UnsafePointer<Float>, count: Int, channels: Int, rate: Double)
     -> [Double]
   {
-    [90.0, 240, 550, 1250, 3200, 7200].map { frequency in
-      let factor = 2 * cos(2 * Double.pi * frequency / rate)
-      var a = 0.0
-      var b = 0.0
-      for index in 0..<count {
-        let next = Double(samples[index * channels]) + factor * a - b
-        b = a
-        a = next
-      }
-      let amplitude = sqrt(max(0, a * a + b * b - factor * a * b)) / Double(count)
-      return 3 + min(16, log1p(amplitude * 400) * 5)
-    }
+    let analyzer = FrequencyAnalyzer(rate: rate, framesPerSecond: 60)
+    return analyzer?.push(samples, frames: count, channels: channels)
+      ?? Array(repeating: 3, count: 6)
   }
 }
 
@@ -77,7 +81,7 @@ private final class SystemAudioTap {
   private var tap = AudioObjectID(0), device = AudioObjectID(0)
   private var callback: AudioDeviceIOProcID?
   private let queue = DispatchQueue(label: "Notch.spectrum")
-  private var last = 0.0
+
   func start(_ publish: @escaping ([Double]) -> Void) throws {
     let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
     description.isPrivate = true
@@ -92,7 +96,11 @@ private final class SystemAudioTap {
       format.mFormatID == kAudioFormatLinearPCM, format.mFormatFlags & kAudioFormatFlagIsFloat != 0,
       format.mBitsPerChannel == 32, format.mSampleRate > 0
     else { throw failed }
-    let rate = format.mSampleRate
+    guard
+      let analyzer = FrequencyAnalyzer(
+        rate: format.mSampleRate,
+        framesPerSecond: ProcessInfo.processInfo.isLowPowerModeEnabled ? 12 : 24)
+    else { throw failed }
     let config: [String: Any] = [
       kAudioAggregateDeviceNameKey: "MacBook Notch waveform",
       kAudioAggregateDeviceUIDKey: UUID().uuidString, kAudioAggregateDeviceIsPrivateKey: true,
@@ -105,19 +113,19 @@ private final class SystemAudioTap {
       throw failed
     }
     let status = AudioDeviceCreateIOProcIDWithBlock(&callback, device, queue) {
-      [weak self] _, input, _, _, _ in
-      guard let self, input.pointee.mNumberBuffers > 0 else { return }
-      let now = ProcessInfo.processInfo.systemUptime
-      guard now - self.last >= 1.0 / 24 else { return }
-      self.last = now
-      let buffer = input.pointee.mBuffers
-      let channels = Int(buffer.mNumberChannels)
-      guard channels > 0, let samples = buffer.mData?.assumingMemoryBound(to: Float.self) else {
-        return
-      }
-      let count = min(1024, Int(buffer.mDataByteSize) / 4 / channels)
-      if count > 0 {
-        publish(Spectrum.bands(samples, count: count, channels: channels, rate: rate))
+      _, input, _, _, _ in
+      let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
+      guard let first = buffers.first, first.mNumberChannels > 0,
+        let samples = first.mData?.assumingMemoryBound(to: Float.self)
+      else { return }
+      let channels = Int(first.mNumberChannels)
+      let second =
+        channels == 1 && buffers.count > 1 && buffers[1].mDataByteSize == first.mDataByteSize
+        ? buffers[1].mData?.assumingMemoryBound(to: Float.self) : nil
+      if let levels = analyzer.push(
+        samples, frames: Int(first.mDataByteSize) / 4 / channels, channels: channels, second: second
+      ) {
+        publish(levels)
       }
     }
     guard status == noErr, AudioDeviceStart(device, callback) == noErr else { throw failed }

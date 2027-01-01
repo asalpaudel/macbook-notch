@@ -60,6 +60,7 @@ final class BannerMonitor {
       let windows = Self.read(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
       var call: IncomingCall?
       var results = Set<Banner>()
+      var actions = [Banner: () -> Void]()
       for win in windows.prefix(6) {
         guard let attr = Self.read(win, kAXSizeAttribute), CFGetTypeID(attr) == AXValueGetTypeID()
         else { continue }
@@ -69,9 +70,24 @@ final class BannerMonitor {
         if calls, call == nil { call = IncomingCall.find(win) }
         var flat = [String]()
         Self.labels(win, depth: 0, into: &flat)
-        if let b = Banner.parse(flat, allowed: allowed) { results.insert(b) }
+        if let b = Banner.parse(flat, allowed: allowed) {
+          results.insert(b)
+          if let button = Self.closeButton(win, depth: 0) {
+            actions[b] = {
+              self.worker.async {
+                var labels = [String]()
+                Self.labels(win, depth: 0, into: &labels)
+                guard Banner.parse(labels, allowed: allowed) == b,
+                  let current = Self.closeButton(win, depth: 0), CFEqual(button, current)
+                else { return }
+                AXUIElementPerformAction(button, kAXPressAction as CFString)
+              }
+            }
+          }
+        }
       }
       let found = results
+      let buttons = actions
       let incoming = call
       DispatchQueue.main.async {
         self.busy = false
@@ -83,9 +99,27 @@ final class BannerMonitor {
         store.show(
           .init(
             title: next.title, text: next.body, tab: .today, sender: next.app.rawValue,
-            messenger: next.app))
+            messenger: next.app, closeBanner: buttons[next]))
       }
     }
+  }
+  private static func closeButton(_ element: AXUIElement, depth: Int) -> AXUIElement? {
+    guard depth < 10 else { return nil }
+    if read(element, kAXRoleAttribute) as? String == kAXButtonRole {
+      for field in [kAXDescriptionAttribute, kAXTitleAttribute] {
+        if let text = read(element, field) as? String,
+          ["close", "dismiss"].contains(text.lowercased())
+        {
+          return element
+        }
+      }
+    }
+    if let children = read(element, kAXChildrenAttribute) as? [AXUIElement] {
+      for child in children.prefix(16) {
+        if let match = closeButton(child, depth: depth + 1) { return match }
+      }
+    }
+    return nil
   }
   static func read(_ el: AXUIElement, _ key: String) -> CFTypeRef? {
     var value: CFTypeRef?

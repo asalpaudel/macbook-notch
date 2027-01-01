@@ -1,6 +1,11 @@
 import SwiftUI
 
 struct Geometry {
+  static func barHeight(inset: CGFloat, visibleTop: CGFloat, pixelScale: CGFloat) -> CGFloat {
+    let fallback = inset > 0 ? ceil(inset) : NSStatusBar.system.thickness
+    let height = visibleTop > 0 && visibleTop >= inset ? visibleTop : fallback
+    return (height * pixelScale).rounded() / pixelScale
+  }
   var screen: CGRect
   var scale: CGFloat
   init(_ screen: CGRect, cameraWidth: CGFloat, top: CGFloat) {

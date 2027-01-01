@@ -94,6 +94,6 @@ final class Screenshots {
     let files = added.compactMap { $0.value(forAttribute: NSMetadataItemURLKey) as? URL }.filter {
       $0.isFileURL
     }
-    if !files.isEmpty { store?.data.add(files) }
+    if !files.isEmpty { store?.data.insert(files, into: Library.tray) }
   }
 }

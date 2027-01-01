@@ -2,6 +2,7 @@ import SwiftUI
 
 enum Surface: Hashable {
   case compact, call
+  case tools(ToolPage)
   case tab(Tab)
   case drop, timer, alert
   case hud(HUD)
@@ -10,8 +11,49 @@ enum Surface: Hashable {
   let store: Store
   var tab: Tab = .music
   var opened = false
-  var compact = UserDefaults.standard.bool(forKey: "compact")
-  var tabs: [Tab] { Tab.ordered(UserDefaults.standard.string(forKey: "tabOrder") ?? "") }
+  var profileID = ""
+  var look = Appearance() {
+    didSet {
+      if !profileID.isEmpty { look.save(profileID) }
+      store.player.accent = look.accent
+      store.player.wave = look.wave
+    }
+  }
+  var compact: Bool {
+    get { look.layout == .minimal }
+    set { look.preset(newValue ? .minimal : .standard) }
+  }
+  var hidden = UserDefaults.standard.string(forKey: "hiddenTabs") ?? "" {
+    didSet {
+      UserDefaults.standard.set(hidden, forKey: "hiddenTabs")
+      if !tabs.contains(tab) {
+        open(tabs.first)
+        close()
+      }
+    }
+  }
+  var tabs: [Tab] { visibleTabs(UserDefaults.standard.string(forKey: "tabOrder") ?? "") }
+  func visibleTabs(_ order: String) -> [Tab] {
+    let excluded = Set(hidden.components(separatedBy: ","))
+    let result = Tab.ordered(order).filter { !excluded.contains($0.rawValue) }
+    return result.isEmpty ? [.music] : result
+  }
+  var script: String?
+  var leftWidget =
+    WingWidget(rawValue: UserDefaults.standard.string(forKey: "leftWing") ?? "") ?? .automatic
+  { didSet { UserDefaults.standard.set(leftWidget.rawValue, forKey: "leftWing") } }
+  var rightWidget =
+    WingWidget(rawValue: UserDefaults.standard.string(forKey: "rightWing") ?? "") ?? .automatic
+  { didSet { UserDefaults.standard.set(rightWidget.rawValue, forKey: "rightWing") } }
+  var toolPage: ToolPage? { didSet { if toolPage != .prompt { script = nil } } }
+  func tools(_ page: ToolPage) {
+    open()
+    vault.clear()
+    toolPage = page
+    held = true
+    editing = page == .palette
+    takeFocus?()
+  }
   var musicExtra: MusicExtra?
   var dropping = false
   var air = false
@@ -26,25 +68,44 @@ enum Surface: Hashable {
   var editing = false
   var inDialog = false
   var hideMessage = false
+  var barHeight: CGFloat?
   var scale: CGFloat = 1
+  var showsWave: Bool {
+    if surface == .tab(.music) { return true }
+    return rightWidget == .automatic && surface == .compact && store.jobs.current == nil
+      && store.developer.active == nil && !store.activeTimer && store.timers.isEmpty
+  }
+  var inMenuBar: Bool {
+    switch surface {
+    case .compact, .hud(.charge): return true
+    default: return false
+    }
+  }
+  var compactHeight: CGFloat? { barHeight.map { $0 / scale } }
   @ObservationIgnored var dismiss: (() -> Void)?
   @ObservationIgnored var takeFocus: (() -> Void)?
   @ObservationIgnored var toggleBasket: (() -> Void)?
-  init(_ store: Store) { self.store = store }
+  init(_ store: Store) {
+    self.store = store
+    if !tabs.contains(tab) { tab = tabs[0] }
+  }
   var surface: Surface {
     if dropping { return .drop }
+    if store.expandedNotice, store.notice != nil { return .alert }
+    if opened, let toolPage { return .tools(toolPage) }
     if opened { return focus && store.activeTimer ? .timer : .tab(tab) }
     if store.call != nil { return .call }
     if store.notice != nil { return .alert }
     if let h = store.hud { return .hud(h) }
     return .compact
   }
-  var banner: Bool { opened && !dropping && store.notice != nil }
+  var banner: Bool { opened && !dropping && !store.expandedNotice && store.notice != nil }
   var privateAlert: Bool { hideMessage && !store.revealed }
   var size: CGSize {
     var w: CGFloat = 460
     var h: CGFloat = 253
     switch surface {
+    case .tools: h = 311
     case .call:
       w = 365
       h = 89
@@ -52,16 +113,23 @@ enum Surface: Hashable {
       if store.jobs.current != nil || store.developer.active != nil {
         w = 310
         h = 36
-      } else if store.activeTimer {
+      } else if store.activeTimer || !store.timers.isEmpty {
         w = 332
         h = 35
       } else if store.player.track?.playing == true {
-        w = compact ? 234 : 256
+        w = look.playbackWidth
         h = 35
       } else {
         w = 184
         h = 33
       }
+      if ![WingWidget.automatic, .silent].contains(leftWidget)
+        || ![WingWidget.automatic, .silent].contains(rightWidget)
+      {
+        w = max(w, 310)
+      }
+      w = max(w, look.width)
+      h = max(h, look.height)
     case .tab(.music): h = store.player.track == nil ? 182 : (musicExtra == nil ? 231 : 342)
     case .tab(.shelf): h = 230
     case .tab(.notes): h = large && noteID != nil ? 395 : 253
@@ -72,7 +140,7 @@ enum Surface: Hashable {
       h = 164
     case .alert:
       w = 400
-      h = privateAlert ? 96 : 136
+      h = privateAlert ? 96 : (store.expandedNotice ? 226 : 136)
     case .hud(.output):
       w = 360
       h = 76
@@ -80,9 +148,17 @@ enum Surface: Hashable {
       w = 376
       h = 39
     }
+    if let compactHeight {
+      switch surface {
+      case .compact, .hud(.charge): h = compactHeight
+      case .tab, .tools: h += max(0, look.height - 33)
+      default: break
+      }
+    }
     return CGSize(width: w, height: h + (banner ? 45 : 0))
   }
   func open(_ which: Tab? = nil) {
+    toolPage = nil
     if let which {
       if which != .notes { vault.clear() }
       tab = which
@@ -93,6 +169,8 @@ enum Surface: Hashable {
   }
   func close() {
     vault.clear()
+    if store.expandedNotice { store.notice = nil }
+    toolPage = nil
     opened = false
     focus = false
     editing = false
@@ -110,7 +188,10 @@ enum Surface: Hashable {
     takeFocus?()
   }
   func adjacent(_ direction: Int) {
-    guard let index = tabs.firstIndex(of: tab) else { return }
+    guard let index = tabs.firstIndex(of: tab) else {
+      open(tabs.first)
+      return
+    }
     let all = tabs
     open(all[(index + direction + all.count) % all.count])
   }

@@ -1,0 +1,20 @@
+MacBook Notch  •  macOS 14 or later  •  Apple silicon and Intel
+
+1. Quit any older copy using the menu bar.
+2. Drag MacBook Notch to Applications. Eject this disk.
+3. Open MacBook Notch from Applications. Hover at the top center
+   of your display. The waveform in the menu bar opens Settings.
+   There is no Dock icon.
+
+This community build is locally signed and has no Apple notarization.
+macOS may block first launch. Review the source and release checksum.
+If you trust the build, follow Apple's guidance for the specific alert.
+https://support.apple.com/en-us/102445
+Do not open a damaged or modified copy.
+
+Music control may request Automation access. Notes, Shelf and timers
+work without a music account. Enable optional features in Settings.
+For updates, quit and replace the app. Keep just one installed copy.
+
+Guide and issues
+https://github.com/asalpaudel/macbook-notch

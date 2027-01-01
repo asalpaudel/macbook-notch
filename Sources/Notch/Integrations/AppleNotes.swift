@@ -57,6 +57,11 @@ extension Session {
 
 final class Stickies: NSObject, NSWindowDelegate {
   private var panels = [UUID: NSPanel]()
+  func hide(_ hidden: Bool) {
+    for panel in panels.values {
+      if hidden { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
+    }
+  }
   func dismiss(_ id: UUID) { panels[id]?.close() }
   func windowWillClose(_ notification: Notification) {
     guard let window = notification.object as? NSPanel else { return }

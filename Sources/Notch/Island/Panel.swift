@@ -88,15 +88,22 @@ final class PanelController {
   var monitors: [Any] = []
   var swipe = SwipeGesture()
   var suppressed = false
+  var shielded = false
   func checkFullscreen() {
     let hide =
-      UserDefaults.standard.bool(forKey: "fullScreen") && !session.opened
+      session.look.fullScreen && !session.opened
       && Fullscreen.active(on: geom.screen)
     guard hide != suppressed else { return }
     suppressed = hide
-    if hide { panel.orderOut(nil) } else if active && !locked { panel.orderFrontRegardless() }
+    if hide {
+      panel.orderOut(nil)
+    } else if active && !locked && !shielded {
+      panel.orderFrontRegardless()
+    }
   }
+  private var waitForClick: TimeInterval = 0
   var trackingMenu = false
+  private var hoverTimer: Timer?
   init(_ screen: NSScreen, store: Store) {
     geom = Geometry(screen.frame, cameraWidth: 0, top: 0)
     session = Session(store)
@@ -139,20 +146,29 @@ final class PanelController {
     {
       monitors.append(m)
     }
-    let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.sample() }
-    RunLoop.main.add(t, forMode: .common)
+    sample()
   }
   @objc func menuChanged(_ notification: Notification) {
     trackingMenu = notification.name == NSMenu.didBeginTrackingNotification
+    if !trackingMenu { sample() }
   }
   func position(_ screen: NSScreen) {
-    let left = screen.auxiliaryTopLeftArea?.maxX ?? 0
-    let right = screen.auxiliaryTopRightArea?.minX ?? 0
-    geom = Geometry(screen.frame, cameraWidth: right - left, top: screen.safeAreaInsets.top)
+    let left = screen.auxiliaryTopLeftArea?.maxX ?? screen.frame.midX
+    let right = screen.auxiliaryTopRightArea?.minX ?? screen.frame.midX
+    geom = Geometry(
+      screen.frame, cameraWidth: 2 * max(screen.frame.midX - left, right - screen.frame.midX),
+      top: screen.safeAreaInsets.top)
+    if session.profileID != screen.profileID {
+      session.profileID = screen.profileID
+      session.look = Appearance.load(screen.profileID)
+    }
     session.scale = geom.scale
-    panel.setFrame(geom.rect(CGSize(width: 510, height: 480)), display: true)
+    session.barHeight = Geometry.barHeight(
+      inset: screen.safeAreaInsets.top, visibleTop: screen.frame.maxY - screen.visibleFrame.maxY,
+      pixelScale: screen.backingScaleFactor)
+    panel.setFrame(geom.rect(CGSize(width: 510, height: 480)).integral, display: true)
     panel.ignoresMouseEvents = true
-    if active && !locked && !suppressed { panel.orderFrontRegardless() }
+    if active && !locked && !shielded && !suppressed { panel.orderFrontRegardless() }
   }
   func toggleBasket() {
     if basket.isVisible {
@@ -167,14 +183,18 @@ final class PanelController {
     basket.orderFrontRegardless()
   }
   func handle(_ event: NSEvent) {
+    if event.window === panel && event.type == .leftMouseDown && session.surface == .compact {
+      waitForClick = ProcessInfo.processInfo.systemUptime + NSEvent.doubleClickInterval
+    }
     if event.type == .leftMouseDown || event.type == .rightMouseDown {
-      if event.window !== panel && !trackingMenu && !session.inDialog && session.opened
+      if session.toolPage != .prompt && event.window !== panel && !trackingMenu && !session.inDialog
+        && session.opened
         && !geom.rect(session.size).contains(NSEvent.mouseLocation)
       {
         session.close()
       }
     }
-    if active && !locked && event.type == .leftMouseDragged && !basket.isVisible
+    if active && !locked && !shielded && event.type == .leftMouseDragged && !basket.isVisible
       && UserDefaults.standard.bool(forKey: "shake")
     {
       let now = event.timestamp
@@ -197,11 +217,29 @@ final class PanelController {
       }
       if direction == 0 { lastMove = now }
     }
-    if event.type == .mouseMoved || event.type == .leftMouseDragged { sample() }
+    if event.type == .mouseMoved || event.type == .leftMouseDragged || event.type == .leftMouseUp {
+      sample()
+    }
+  }
+  func scheduleHover(_ delay: Double) {
+    let deadline = Date().addingTimeInterval(max(0.01, delay))
+    if let hoverTimer, hoverTimer.isValid, hoverTimer.fireDate <= deadline { return }
+    hoverTimer?.invalidate()
+    let timer = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in
+      self?.hoverTimer = nil
+      self?.sample()
+    }
+    hoverTimer = timer
+    RunLoop.main.add(timer, forMode: .common)
   }
   func sample() {
-    guard active, !locked, !suppressed else { return }
+    guard active, !locked, !suppressed, !shielded else { return }
     let point = NSEvent.mouseLocation
+    if !session.opened && !session.dropping && panel.ignoresMouseEvents && !hover.requireExit
+      && hover.since == nil && point.y < geom.screen.maxY - 170 * session.scale
+    {
+      return
+    }
     let bounds = geom.rect(session.size)
     let inside =
       bounds.insetBy(dx: session.opened ? -5 : 0, dy: -2).contains(point)
@@ -222,13 +260,23 @@ final class PanelController {
       return
     }
     let now = ProcessInfo.processInfo.systemUptime
+    if !session.opened && now < waitForClick {
+      scheduleHover(waitForClick - now)
+      hover.since = nil
+      return
+    }
     switch hover.sample(
       time: now, inside: inside, opened: session.opened,
       delay: UserDefaults.standard.double(forKey: "hover"),
       keep: session.editing || session.held || NSApp.modalWindow != nil)
     {
     case .open:
-      if session.store.jobs.current != nil {
+      if !session.store.timers.isEmpty && !session.store.activeTimer
+        && session.store.jobs.current == nil
+      {
+        session.tools(.timers)
+        session.held = false
+      } else if session.store.jobs.current != nil {
         session.open(.shelf)
       } else if session.store.activeTimer {
         session.open(.today)
@@ -237,7 +285,11 @@ final class PanelController {
         session.open()
       }
     case .close: session.close()
-    case .none: break
+    case .none:
+      if let start = hover.since {
+        scheduleHover(start + UserDefaults.standard.double(forKey: "hover") - now)
+      }
+      if let start = hover.leaving { scheduleHover(start + 0.4 - now) }
     }
   }
   func key(_ e: NSEvent) -> Bool {
@@ -250,7 +302,11 @@ final class PanelController {
         session.newNote()
         return true
       }
-      if let i = Int(ch), (1...5).contains(i) {
+      if ch == "k" {
+        session.tools(.palette)
+        return true
+      }
+      if let i = Int(ch), (1...session.tabs.count).contains(i) {
         session.open(session.tabs[i - 1])
         return true
       }
@@ -263,7 +319,7 @@ final class PanelController {
       }
     }
     if e.keyCode == 49, session.tab == .shelf,
-      let item = session.store.data.shelf.first(where: { $0.id == session.selectedFile })
+      let item = session.store.data.currentItems.first(where: { $0.id == session.selectedFile })
     {
       session.store.preview(item.url)
       return true
@@ -273,6 +329,7 @@ final class PanelController {
   func scroll(_ e: NSEvent) -> Bool {
     guard e.hasPreciseScrollingDeltas, e.momentumPhase.isEmpty, !session.editing, !e.phase.isEmpty
     else { return false }
+    if session.toolPage != nil || session.store.expandedNotice { return false }
     if e.phase.contains(.began) { swipe = SwipeGesture() }
     let y = (panel.frame.height - e.locationInWindow.y) / session.scale
     let bar = session.opened && y >= session.size.height - (session.banner ? 90 : 45)
@@ -287,7 +344,7 @@ final class PanelController {
     else { return false }
     if let forward = swipe.consume(e.scrollingDeltaX, natural: e.isDirectionInvertedFromDevice) {
       if tracks {
-        session.store.player.refresh(forward ? .next : .previous)
+        session.perform((forward ? GestureSlot.left : .right).action)
       } else {
         session.adjacent(forward ? 1 : -1)
       }

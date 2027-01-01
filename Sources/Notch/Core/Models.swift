@@ -46,10 +46,14 @@ struct Todo: Codable, Identifiable {
 struct Library: Codable {
   var notes: [Note] = []
   var shelf: [Item] = []
+  var collections: [String: [Item]]?
+  var selectedShelf: String?
+  var destinations: [URL]?
   var tasks: [Todo] = []
   var hearts: Set<String> = []
   var end: Date?
   var paused: TimeInterval?
+  var timers: [Countdown]?
   var duration = 1500
   func remaining(_ now: Date) -> Int? {
     guard let t = end?.timeIntervalSince(now) ?? paused else { return nil }
@@ -60,13 +64,14 @@ struct Library: Codable {
     shelf.removeAll { !$0.pinned && now.timeIntervalSince($0.date) >= Double(hours) * 3600 }
   }
   mutating func add(_ urls: [URL]) {
-    for u in urls where !shelf.contains(where: { $0.url == u }) { shelf.append(Item(url: u)) }
+    insert(urls, into: currentShelf)
   }
 }
 struct Clip: Identifiable {
   let id = UUID()
   var text: String?
   var image: NSImage?
+  var cost = 0
   var date = Date()
   var pinned = false
 }
@@ -78,6 +83,7 @@ struct Notice: Identifiable {
   var sender = "MacBook Notch"
   var isSample = false
   var messenger: Messenger?
+  var closeBanner: (() -> Void)?
 }
 enum HUD: Hashable {
   case charge(Int, Bool)

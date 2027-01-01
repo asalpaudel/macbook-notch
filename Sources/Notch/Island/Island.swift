@@ -94,10 +94,12 @@ struct Island: View {
     let motion: Animation =
       reduced
       ? .linear(duration: 0.08)
-      : .spring(duration: session.opened || session.dropping ? 0.36 : 0.29, bounce: 0.09)
+      : .spring(
+        duration: (session.opened || session.dropping ? 0.36 : 0.29) / session.look.speed,
+        bounce: session.look.bounce)
     ZStack(alignment: .top) {
       shape.fill(.black).shadow(
-        color: .black.opacity(size.height > 42 ? 0.26 : 0.09), radius: size.height > 42 ? 10 : 3,
+        color: .black.opacity(session.inMenuBar ? 0 : 0.26), radius: size.height > 42 ? 10 : 3,
         y: 5)
       ZStack(alignment: .top) {
         content.frame(width: size.width, height: size.height - (session.banner ? 45 : 0))
@@ -109,15 +111,29 @@ struct Island: View {
         }
       }.frame(width: 510, height: 480, alignment: .top).clipShape(shape)
     }.frame(width: 510, height: 480, alignment: .top)
-      .foregroundStyle(.white).tint(.sky).buttonStyle(SoftButton()).preferredColorScheme(.dark)
+      .foregroundStyle(.white).tint(
+        session.look.accent == .artwork ? .sky : session.look.accent.color
+      ).buttonStyle(SoftButton()).preferredColorScheme(.dark)
       .animation(motion, value: size).animation(.easeInOut(duration: 0.17), value: session.surface)
       .scaleEffect(session.scale, anchor: .top).frame(
-        width: 510 * session.scale, height: 480 * session.scale, alignment: .top)
+        width: 510 * session.scale, height: 480 * session.scale, alignment: .top
+      ).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
   }
   @ViewBuilder var content: some View {
     switch session.surface {
+    case .tools(let page): ToolsView(session: session, page: page)
     case .call: if let call = session.store.call { CallControls(call: call) }
     case .compact: Compact(session: session)
+    case .hud(.charge(let level, let plugged)):
+      Wings(height: session.size.height) {
+        ChargingMark(plugged: plugged)
+      } right: {
+        HStack {
+          line("\(level)%", 13, .semibold, .leaf)
+          glyph(
+            plugged ? "battery.100percent.bolt" : "battery.50percent", 17, plugged ? .leaf : .ash)
+        }
+      }
     case .hud(let h): SystemHUD(h: h)
     case .alert: if let n = session.store.notice { AlertView(session: session, n: n) }
     case .timer: FocusView(session: session)
@@ -132,7 +148,7 @@ struct Island: View {
         case .today: TodayView(session: session)
         }
         HStack(spacing: 2) {
-          ForEach(Tab.ordered(order), id: \.self) { item in
+          ForEach(session.visibleTabs(order), id: \.self) { item in
             Button {
               session.open(item)
             } label: {
@@ -144,7 +160,11 @@ struct Island: View {
                 t == item ? Color.white : Color.ash
               )
               .frame(maxWidth: .infinity).frame(height: 28).contentShape(Rectangle())
-              .background(t == item ? Color(0x2b2b2e) : .clear, in: Capsule())
+              .background(
+                t == item
+                  ? (session.look.accent == .artwork
+                    ? Color(0x2b2b2e) : session.look.accent.color.opacity(0.25)) : .clear,
+                in: Capsule())
             }.buttonStyle(.plain)
           }
         }.padding(.horizontal, 16).padding(.bottom, 15)

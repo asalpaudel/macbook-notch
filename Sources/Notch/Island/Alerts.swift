@@ -7,7 +7,7 @@ struct AlertStrip: View {
     HStack {
       glyph("message.fill", 15, .leaf)
       Button {
-        session.action(n)
+        if session.privateAlert { session.action(n) } else { session.store.expandNotice() }
       } label: {
         HStack {
           line(session.privateAlert ? "New notification" : n.title, 13, .semibold)
@@ -54,11 +54,29 @@ struct AlertView: View {
               .joined().uppercased(), 15, .semibold)
         }.frame(width: 42, height: 42).at(43, 64)
         line(n.title, 15, .semibold).left(78, 52, 300)
-        line(n.text, 14).left(78, 74, 300)
+        if session.store.expandedNotice {
+          ScrollView {
+            Text(verbatim: n.text).font(.system(size: 14)).frame(
+              maxWidth: .infinity, alignment: .leading
+            ).textSelection(.enabled)
+          }.frame(width: 298, height: 105).at(226, 121)
+        } else {
+          Button {
+            session.store.expandNotice()
+          } label: {
+            HStack {
+              line(n.text, 14)
+              Spacer()
+              glyph("chevron.down", 11, .ash)
+            }
+          }.left(78, 76, 300).help("Expand notification")
+        }
         chip("Open " + (n.isSample || n.messenger != nil ? n.sender : n.tab.rawValue), 148, .sky) {
           session.action(n)
-        }.at(152, 108)
-        chip("Dismiss", 145, .white) { session.store.notice = nil }.at(305, 108)
+        }.at(152, session.store.expandedNotice ? 198 : 108)
+        chip(n.closeBanner == nil ? "Dismiss" : "Dismiss on Mac", 145, .white) {
+          session.store.dismissNotice()
+        }.at(305, session.store.expandedNotice ? 198 : 108)
       }
     }
   }

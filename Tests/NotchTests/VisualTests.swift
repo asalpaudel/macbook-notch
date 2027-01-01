@@ -4,6 +4,34 @@ import Testing
 @testable import Notch
 
 struct VisualTests {
+  @MainActor @Test func menuBarMark() throws {
+    let mark = StatusMark.image
+    #expect(mark.isTemplate)
+    #expect(mark.accessibilityDescription == "MacBook Notch")
+    for scale in [1, 2] {
+      let rep = try #require(
+        NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: 21 * scale,
+          pixelsHigh: 17 * scale, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+          isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+      mark.draw(
+        in: .init(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh), from: .zero,
+        operation: .copy, fraction: 1)
+      NSGraphicsContext.restoreGraphicsState()
+      let holes = (2 * scale..<19 * scale).filter {
+        (rep.colorAt(x: $0, y: 8 * scale)?.alphaComponent ?? 1) < 0.5
+      }
+      #expect(holes.count >= 5 * scale)
+      #expect(holes.count <= 9 * scale)
+      if let out = ProcessInfo.processInfo.environment["NOTCH_RENDER"] {
+        try rep.representation(using: .png, properties: [:])!.write(
+          to: URL(fileURLWithPath: out + "/mark-\(scale).png"))
+      }
+    }
+  }
+
   @MainActor @Test func testRender() throws {
     guard let out = ProcessInfo.processInfo.environment["NOTCH_RENDER"] else { return }
     _ = NSApplication.shared
@@ -22,6 +50,15 @@ struct VisualTests {
       let crop = CGRect(x: 0, y: view.bounds.height - 340, width: view.bounds.width, height: 340)
       let rep = try #require(view.bitmapImageRepForCachingDisplay(in: crop))
       view.cacheDisplay(in: crop, to: rep)
+      if name.hasPrefix("bar-"), let height = s.barHeight {
+        let boundary = Int((height * CGFloat(rep.pixelsHigh) / crop.height).rounded())
+        let center = rep.pixelsWide / 2
+        #expect((rep.colorAt(x: center, y: boundary - 1)?.alphaComponent ?? 0) > 0.95)
+        let spill = (0..<rep.pixelsWide).contains {
+          (rep.colorAt(x: $0, y: boundary)?.alphaComponent ?? 1) > 0.01
+        }
+        #expect(!spill, "Unexpected pixels under the menu bar in \(name)")
+      }
       try rep.representation(using: .png, properties: [:])!.write(
         to: URL(fileURLWithPath: out + "/" + name + ".png"))
     }
@@ -51,6 +88,16 @@ struct VisualTests {
     s.dropping = false
     s.open(.today)
     try shot("today")
+    s.tools(.palette)
+    try shot("palette")
+    s.tools(.timers)
+    try shot("timers")
+    s.tools(.activities)
+    try shot("activities")
+    s.tools(.prompt)
+    s.script =
+      "A quiet space above your work.\nKeep your eyes on the camera as the text moves past."
+    try shot("prompter")
     s.close()
     store.notice = Notice(
       title: "Mia Lee", text: "Can you send the slides before 10?", tab: .notes, sender: "Messages",
@@ -63,6 +110,39 @@ struct VisualTests {
     try shot("scaled")
     s.open(.notes)
     try shot("scaled-editor")
+    s.close()
+    for (camera, top, bar) in [
+      (208.0, 37.5, 38.0), (0, 0, 22), (0, 0, 24), (220, 32, 32), (248, 37.5, 38), (0, 0, 28),
+    ] {
+      s.scale = Geometry(.zero, cameraWidth: camera, top: top).scale
+      s.barHeight = bar
+      window.setFrame(
+        CGRect(x: 0, y: 0, width: ceil(510 * s.scale), height: ceil(480 * s.scale)), display: true)
+      try shot("bar-\(Int(camera))-\(Int(bar))")
+    }
+    s.scale = 37.5 / 33
+    s.barHeight = 38
+    window.setFrame(CGRect(x: 0, y: 0, width: 580, height: 546), display: true)
+    store.hud = .charge(82, true)
+    try shot("bar-charging")
+    store.hud = nil
+    store.data.timers = [Countdown(name: "Short break", end: Date().addingTimeInterval(90))]
+    try shot("bar-timer")
+    store.data.timers = nil
+    s.compact = true
+    try shot("bar-minimal")
+    store.player.track = nil
+    try shot("bar-idle")
+    let preferences = NSHostingView(
+      rootView: SettingsView(session: s, reposition: {}, refreshShortcut: {}))
+    window.contentView = preferences
+    window.setFrame(CGRect(x: 0, y: 0, width: 754, height: 592), display: true)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+    preferences.layoutSubtreeIfNeeded()
+    let image = try #require(preferences.bitmapImageRepForCachingDisplay(in: preferences.bounds))
+    preferences.cacheDisplay(in: preferences.bounds, to: image)
+    try image.representation(using: .png, properties: [:])!.write(
+      to: URL(fileURLWithPath: out + "/settings.png"))
   }
 }
 

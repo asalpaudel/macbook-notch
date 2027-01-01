@@ -7,19 +7,20 @@ enum MusicExtra: String, CaseIterable {
 
 struct MusicSettings: View {
   let player: Player
+  @AppStorage("browserDetection") var browser = false
   @AppStorage("spectrum") var capture = false
   var body: some View {
-    @Bindable var player = player
+
     Section("Music") {
       if #available(macOS 14.2, *) {
         Toggle("Use live system audio for the waveform", isOn: $capture)
         if let problem = player.spectrum.problem { Text(problem).font(.caption) }
       }
-      SecureField("Spotify queue token", text: $player.queueToken)
-      Text(
-        "Optional Spotify access token with user-read-playback-state. Kept in memory until you quit. Only used when opening Up next."
-      ).font(.caption).foregroundStyle(.secondary)
+      Toggle("Include Safari and Chrome in Automatic", isOn: $browser)
+      Text("Checks media in the active tab. Requires JavaScript from Apple Events in each browser.")
+        .font(.caption).foregroundStyle(.secondary)
     }
+    SpotifySettings(login: player.spotifyLogin)
   }
 }
 
@@ -82,7 +83,7 @@ enum MusicLookup {
     }
     guard source == .spotify else { throw OperationFailure("Up next supports Music and Spotify.") }
     guard !token.isEmpty else {
-      throw OperationFailure("Add a Spotify queue token in Settings → Music.")
+      throw OperationFailure("Sign in to Spotify in Settings → Music.")
     }
     var req = URLRequest(url: URL(string: "https://api.spotify.com/v1/me/player/queue")!)
     req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
@@ -167,7 +168,9 @@ struct MusicDetails: View {
       do {
         if mode == .queue {
           message = "Loading…"
-          queue = try await MusicLookup.queue(player.source, token: player.queueToken)
+          queue = try await MusicLookup.queue(
+            player.source,
+            token: player.source == .spotify ? try await player.spotifyLogin.token() : "")
           message = "No upcoming tracks."
         } else if lookup {
           defer { lookup = false }

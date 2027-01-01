@@ -55,8 +55,8 @@ enum MediaBridge {
     let start = "const a=Application('\(source.id)'); if (!a.running()) throw Error('closed');"
     if source.browser {
       let page = """
-        (()=>{const v=document.querySelector("video,audio"); if(!v)return ""; \(command);
-        return JSON.stringify({title:document.title,artist:location.hostname,playing:!v.paused,seconds:v.currentTime,
+        (()=>{const media=Array.from(document.querySelectorAll("video,audio"));const v=media.find(item=>!item.paused && !item.ended) || media[0]; if(!v)return ""; \(command);
+        return JSON.stringify({title:navigator.mediaSession?.metadata?.title||document.title,artist:navigator.mediaSession?.metadata?.artist||location.hostname,playing:!v.paused,seconds:v.currentTime,
         total:Number.isFinite(v.duration)?v.duration:0,volume:v.muted?0:v.volume,shuffle:false,art:""})})()
         """
       let encoded = String(decoding: try! JSONEncoder().encode(page), as: UTF8.self)
@@ -99,10 +99,14 @@ enum MediaBridge {
   var source: Source? = Source(rawValue: UserDefaults.standard.string(forKey: "source") ?? "")
   var automatic = UserDefaults.standard.string(forKey: "source") == nil
   var track: Track?
-  var tint: Color = .peach
-  var queueToken = ""
+  var accent = Accent.artwork
+  var wave = WaveStyle.bars
+  private var artworkTint: Color = .peach
+  var tint: Color { accent == .artwork ? artworkTint : accent.color }
+  let spotifyLogin = SpotifyLogin()
   var lyrics = [Lyric]()
   let spectrum = Spectrum()
+  var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
   func detect() {
     select(nil)
     UserDefaults.standard.removeObject(forKey: "source")
@@ -136,10 +140,13 @@ enum MediaBridge {
   }
   func refresh(_ action: Playback? = nil) {
     guard !pending || action != nil else { return }
-    let candidates =
+    var candidates =
       automatic && action == nil
       ? (source == .music ? [Source.music, .spotify] : [.spotify, .music])
       : [source].compactMap { $0 }
+    if automatic && action == nil && UserDefaults.standard.bool(forKey: "browserDetection") {
+      candidates += [.safari, .chrome]
+    }
     let running = candidates.filter {
       !NSRunningApplication.runningApplications(withBundleIdentifier: $0.id).isEmpty
     }
@@ -182,7 +189,7 @@ enum MediaBridge {
           : "Start playback or check Automation access."
         if changed {
           self.lyrics = []
-          self.tint = .peach
+          self.artworkTint = .peach
           self.art = nil
           if let t { self.cover(t, s) }
         }
@@ -193,8 +200,8 @@ enum MediaBridge {
     let apply: (Data) -> Void = { data in
       DispatchQueue.main.async {
         if self.track?.key == song.key && self.source == s {
-          self.art = NSImage(data: data)
-          self.tint = ArtworkColor.tint(self.art)
+          self.art = ArtworkColor.thumbnail(data)
+          self.artworkTint = ArtworkColor.tint(self.art)
         }
       }
     }

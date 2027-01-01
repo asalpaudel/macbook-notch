@@ -5,11 +5,15 @@ enum FileJob {
   case download(URL)
   case copy(URL, URL)
   case image(URL, ImageAction)
+  case convert(URL, ImageFormat)
+  case archive(URL, ArchiveAction)
   var title: String {
     switch self {
     case .download: "Downloading"
     case .copy: "Copying"
     case .image(_, let action): action.rawValue
+    case .convert: "Converting"
+    case .archive(_, let action): action.rawValue
     }
   }
   static func web(_ raw: String) -> URL? {
@@ -70,6 +74,7 @@ enum FileJob {
   }
   func run(_ job: FileJob, store: Store) {
     guard current == nil else { return }
+    let shelf = store.data.currentShelf
     let folder = store.root.appending(path: "Shelf output")
     do {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -92,7 +97,7 @@ enum FileJob {
           if case .copy = job {
             self.result = "Copied · " + url.lastPathComponent
           } else {
-            store.data.add([url])
+            store.data.insert([url], into: shelf)
             self.result = "Added · " + url.lastPathComponent
           }
           store.show(.init(title: "Shelf", text: self.result ?? "Complete", tab: .shelf))
@@ -129,6 +134,8 @@ enum FileJob {
         finish(
           Result {
             switch job {
+            case .convert(let url, let format): return try format.run(url, folder: folder)
+            case .archive(let url, let action): return try action.run(url, folder: folder)
             case .image(let url, let action): return try action.run(url, folder: folder)
             case .copy(let url, let folder):
               return try FileJob.copyFile(url, to: folder, progress: state)
@@ -186,8 +193,32 @@ struct ShelfActions: View {
   var body: some View {
     let store = session.store
     Group {
+      if let folders = store.data.destinations, !folders.isEmpty {
+        Menu("Copy to pinned folder") {
+          ForEach(folders, id: \.self) { url in
+            Button(url.lastPathComponent) { store.jobs.run(.copy(item.url, url), store: store) }
+              .help(url.path)
+          }
+        }
+      }
+      if store.data.names.count > 1 {
+        Menu("Add to shelf") {
+          ForEach(store.data.names.filter { $0 != store.data.currentShelf }, id: \.self) { key in
+            Button(key) { store.data.insert([item.url], into: key) }
+          }
+        }
+      }
+      Button("Create ZIP") { store.jobs.run(.archive(item.url, .zip), store: store) }
+      if item.url.pathExtension.lowercased() == "zip" {
+        Button("Extract ZIP") { store.jobs.run(.archive(item.url, .unzip), store: store) }
+      }
       Button("Copy to folder…") { session.copyFile(item) }
       if UTType(filenameExtension: item.url.pathExtension)?.conforms(to: .image) == true {
+        Menu("Convert image") {
+          ForEach(ImageFormat.allCases, id: \.self) { format in
+            Button(format.rawValue) { store.jobs.run(.convert(item.url, format), store: store) }
+          }
+        }
         ForEach(ImageAction.allCases, id: \.self) { action in
           Button(action.rawValue) { store.jobs.run(.image(item.url, action), store: store) }
         }

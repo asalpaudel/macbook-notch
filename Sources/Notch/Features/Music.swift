@@ -1,34 +1,14 @@
 import SwiftUI
 
-struct Wave: View {
-  var playing: Bool
-  let player: Player
-  @Environment(\.accessibilityReduceMotion) var reduced
-  var body: some View {
-    TimelineView(
-      .animation(
-        minimumInterval: 1 / 24, paused: !playing || reduced || player.spectrum.levels != nil)
-    ) { ctx in
-      let time = ctx.date.timeIntervalSinceReferenceDate
-      HStack(spacing: 1.55) {
-        ForEach(0..<6) { i in
-          let level = 0.7 + 0.3 * sin(time * 7 + Double(i) * 1.65)
-          let height =
-            reduced ? 10.0 : player.spectrum.levels?[i] ?? ([7.0, 14, 19, 11, 16, 8][i] * level)
-          Capsule().fill(player.tint).frame(
-            width: 2.45, height: playing ? height : 3)
-        }
-      }
-    }.frame(width: 24, height: 20)
-  }
-}
 struct Art: View {
+  @Environment(\.accessibilityReduceMotion) var reduced
   let player: Player
   var body: some View {
     GeometryReader { g in
       Group {
         if let cover = player.art {
-          Image(nsImage: cover).resizable().scaledToFill()
+          Image(nsImage: cover).resizable().scaledToFill().id(ObjectIdentifier(cover)).transition(
+            .opacity)
         } else {
           ZStack {
             LinearGradient(
@@ -37,8 +17,26 @@ struct Art: View {
             glyph("music.note", g.size.width * 0.47)
           }
         }
-      }.frame(width: g.size.width, height: g.size.height).clipShape(
+      }.animation(
+        reduced ? nil : .easeInOut(duration: 0.35), value: player.art.map(ObjectIdentifier.init)
+      ).frame(width: g.size.width, height: g.size.height).clipShape(
         RoundedRectangle(cornerRadius: g.size.width * 0.19))
+    }
+  }
+}
+struct Wings<Left: View, Right: View>: View {
+  let height: CGFloat
+  @ViewBuilder let left: () -> Left
+  @ViewBuilder let right: () -> Right
+  var body: some View {
+    GeometryReader { g in
+      let width = max(0, (g.size.width - 184) / 2)
+      let factor = min(1, height / 33)
+      HStack(spacing: 0) {
+        left().scaleEffect(factor).frame(width: width, height: height)
+        Spacer(minLength: 184)
+        right().scaleEffect(factor).frame(width: width, height: height)
+      }
     }
   }
 }
@@ -46,32 +44,42 @@ struct Compact: View {
   let session: Session
   var body: some View {
     let store = session.store
-    ZStack {
-      if store.jobs.current != nil {
-        let fraction = store.jobs.fraction
-        ProgressView(value: fraction).progressViewStyle(.circular).controlSize(.small).tint(.sky)
-          .at(30, 18)
-        line(fraction.map { "\(Int($0*100))%" } ?? "…", 12, .semibold, .sky).at(278, 18)
-      } else if let event = store.developer.active {
-        glyph(event.kind.icon, 15, .leaf).symbolEffect(.pulse).at(30, 18)
-        line(event.kind.rawValue.capitalized, 12, .semibold, .leaf).at(278, 18)
-      } else if let t = store.data.remaining(store.focusNow) {
-        if store.player.track?.playing == true {
-          Art(player: store.player).frame(width: 25, height: 25).at(35, 17.5)
-        } else {
-          glyph(store.data.paused == nil ? "timer" : "pause.fill", 15, .peach).at(34, 17)
+    let size = session.size
+    let countdown = store.activeTimer || !store.timers.isEmpty
+    let small: CGFloat = session.compact ? 0.68 : 1
+    Wings(height: size.height) {
+      WingContent(kind: session.leftWidget, store: store) {
+        if store.jobs.current != nil {
+          ProgressView(value: store.jobs.fraction).progressViewStyle(.circular).controlSize(.small)
+            .tint(.sky)
+        } else if let event = store.developer.active {
+          glyph(event.kind.icon, 15, .leaf).symbolEffect(.pulse)
+        } else if store.player.track?.playing == true {
+          Art(player: store.player).frame(width: 25, height: 25).scaleEffect(small)
+        } else if countdown {
+          glyph(store.data.paused == nil ? "timer" : "pause.fill", 15, .peach)
         }
-        line(clock(t), 13, .semibold, .peach).monospacedDigit().at(296, 17)
-      } else if store.player.track?.playing == true {
-        Art(player: store.player).frame(width: 25, height: 25).scaleEffect(
-          session.compact ? 0.7 : 1
-        ).at(session.compact ? 15 : 22, 17.5)
-        Wave(playing: true, player: store.player).scaleEffect(session.compact ? 0.7 : 1).at(
-          session.compact ? 219 : 234, 17)
-      } else {
-        Color.clear
       }
-    }.contentShape(Rectangle()).onTapGesture {
+    } right: {
+      WingContent(kind: session.rightWidget, store: store) {
+        if store.jobs.current != nil {
+          line(store.jobs.fraction.map { "\(Int($0*100))%" } ?? "…", 12, .semibold, .sky)
+        } else if let event = store.developer.active {
+          line(event.kind.rawValue.capitalized, 12, .semibold, .leaf)
+        } else if let remaining = store.data.remaining(store.focusNow) {
+          line(clock(remaining), 13, .semibold, .peach).monospacedDigit()
+        } else if !store.timers.isEmpty {
+          TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let time = store.timers.map { $0.remaining(ctx.date) }.min() ?? 0
+            line(clock(time), 12, .semibold, .peach).monospacedDigit()
+          }
+        } else if store.player.track?.playing == true {
+          Wave(playing: true, player: store.player).scaleEffect(small)
+        }
+      }
+    }
+    .contentShape(Rectangle()).onTapGesture(count: 2) { session.perform(GestureSlot.double.action) }
+    .onTapGesture {
       if store.jobs.current != nil {
         session.open(.shelf)
         return
@@ -80,8 +88,14 @@ struct Compact: View {
         (NSApp.delegate as? AppDelegate)?.showDeveloper()
         return
       }
-      session.open(session.store.activeTimer ? .today : nil)
-      session.focus = session.store.activeTimer
+      if store.activeTimer {
+        session.open(.today)
+        session.focus = true
+      } else if !store.timers.isEmpty {
+        session.tools(.timers)
+      } else {
+        session.perform(GestureSlot.tap.action)
+      }
     }
   }
 }
@@ -135,7 +149,8 @@ struct MusicView: View {
         Button {
           if let url = player.source?.url { NSWorkspace.shared.open(url) }
         } label: {
-          Art(player: player).frame(width: 74, height: 74)
+          Art(player: player).frame(width: 74, height: 74).scaleEffect(t.playing ? 1 : 0.92)
+            .animation(.easeInOut(duration: 0.24), value: t.playing)
         }.help("Open player").at(59, 77)
         line(t.title, 18, .semibold).left(112, 55, 287)
         line(t.artist, 14, .medium, .ash).left(112, 77, 290)
@@ -203,6 +218,7 @@ struct MusicView: View {
           }
         }
         Divider()
+        Button("App volume mixer…") { session.tools(.mixer) }
         Button("Disconnect") { player.select(nil) }
       } label: {
         glyph("airplayaudio", 15, .ash).frame(width: 30, height: 26)

@@ -6,14 +6,26 @@ import Observation
   var data = Library() { didSet { saveSoon() } }
   var saveError = false
   var dirty = false
+  let mixer = AudioMixer()
+  let recording = Recording()
   let developer = DeveloperActivity()
+  var battery: Int?
   var airPods: String?
   var call: IncomingCall?
   let jobs = Transfers()
   let player = Player()
   let history: ClipboardHistory
   let agenda = Agenda()
-  var notice: Notice?
+  var expandedNotice = false
+  var notice: Notice? { didSet { if notice?.id != oldValue?.id { expandedNotice = false } } }
+  func expandNotice() {
+    hide?.cancel()
+    expandedNotice = true
+  }
+  func dismissNotice() {
+    notice?.closeBanner?()
+    notice = nil
+  }
   var hud: HUD?
   var revealed = false
   var focusNow = Date()
@@ -94,6 +106,7 @@ import Observation
     data.paused = nil
   }
   func tick(_ now: Date = Date()) {
+    if !timers.isEmpty { expire(now) }
     if activeTimer { focusNow = now }
     if let end = data.end, now >= end {
       stop()

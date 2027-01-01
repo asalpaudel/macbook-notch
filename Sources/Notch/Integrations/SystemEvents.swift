@@ -2,20 +2,42 @@ import AppKit
 import CoreAudio
 import IOKit.ps
 
+struct ChargeCycle {
+  private var reported = false
+  private var previous: Int?
+  mutating func update(plugged: Bool, percent: Int) -> Bool {
+    defer { previous = percent }
+    if !plugged || percent < 95 { reported = false }
+    guard plugged, !reported, percent >= 100 else { return false }
+    reported = true
+    return previous.map { $0 < 100 } ?? false
+  }
+}
 final class SystemEvents {
   let store: Store
   var previousPower: Bool?
   var device: AudioDeviceID = 0
+  private var cycle = ChargeCycle()
+  private var source: CFRunLoopSource?
   var count = 0
   var warned = false
   var readingPods = false
-  init(_ store: Store) { self.store = store }
+  init(_ store: Store) {
+    self.store = store
+    source = IOPSNotificationCreateRunLoopSource(
+      { context in
+        if let context { Unmanaged<SystemEvents>.fromOpaque(context).takeUnretainedValue().power() }
+      }, Unmanaged.passUnretained(self).toOpaque())?.takeRetainedValue()
+    if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
+    power()
+  }
+  deinit { if let source { CFRunLoopSourceInvalidate(source) } }
   func sample() {
     count += 1
-    if count % 10 == 1 { power() }
+    if count % 60 == 0 { power() }
     if UserDefaults.standard.bool(forKey: "pods") {
-      if count % 120 == 1 || (store.airPods == nil && count % 30 == 1) { refreshPods() }
-    } else {
+      if count % 120 == 1 { refreshPods() }
+    } else if store.airPods != nil {
       store.airPods = nil
     }
     guard UserDefaults.standard.bool(forKey: "system") else { return }
@@ -66,8 +88,16 @@ final class SystemEvents {
         let state = dict[kIOPSPowerSourceStateKey] as? String,
         let level = dict[kIOPSCurrentCapacityKey] as? Int
       else { continue }
+      if store.battery != level { store.battery = level }
       let plugged = state == kIOPSACPowerValue
       if let old = previousPower, old != plugged { store.flash(.charge(level, plugged)) }
+      if cycle.update(plugged: plugged, percent: level),
+        UserDefaults.standard.object(forKey: "chargeComplete") as? Bool != false
+      {
+        store.show(
+          .init(
+            title: "Fully charged", text: "Battery reached 100%.", tab: .today, sender: "Battery"))
+      }
       if !plugged && level <= 15 {
         if !warned {
           store.show(

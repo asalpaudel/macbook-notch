@@ -27,7 +27,8 @@ struct TodayView: View {
     let store = session.store
     ZStack {
       line(Date.now.formatted(.dateTime.weekday(.abbreviated).month().day()), 14, .semibold).left(
-        25, 19, 110)
+        19, 19, 83)
+      tool("Quick actions", "magnifyingglass", 14, .sky) { session.tools(.palette) }.at(116, 19)
       tool("Developer activity", "terminal", 13, .ash) {
         (NSApp.delegate as? AppDelegate)?.showDeveloper()
       }.at(348, 19)
@@ -52,7 +53,17 @@ struct TodayView: View {
       RoundedRectangle(cornerRadius: 14).fill(Color.tile).frame(width: 418, height: 65).at(230, 73)
       if let m = store.agenda.meeting {
         Capsule().fill(Color(0xa991ff)).frame(width: 3.5, height: 39).at(35, 73)
-        line(m.title, 15, .semibold).left(47, 63, 290)
+        line(m.title, 15, .semibold).left(47, 63, 209)
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+          let remaining = Int(ceil(m.start.timeIntervalSince(ctx.date)))
+          line(
+            remaining <= 0
+              ? "Now"
+              : remaining < 3600
+                ? "in " + clock(remaining) : "in \(remaining/3600)h \(remaining%3600/60)m", 12,
+            .medium, .sky
+          ).monospacedDigit()
+        }.at(300, 63)
         line(
           m.start.formatted(date: .omitted, time: .shortened) + " – "
             + m.end.formatted(date: .omitted, time: .shortened), 12.5, .regular, .ash
@@ -126,6 +137,7 @@ struct TodayView: View {
           }
         }.frame(width: 418, height: 35).at(230, 129)
       }
+      tool("More timers", "timer", 15, .peach) { session.tools(.timers) }.at(401, 177)
       Color.tile.frame(width: 414, height: 1).at(230, 151)
       Button {
         if !store.activeTimer { store.toggleTimer(minutes: minutes) }
@@ -139,8 +151,9 @@ struct TodayView: View {
             store.data.remaining(store.focusNow).map(clock) ?? "\(minutes) min", 13, .medium, .ash)
           glyph(store.activeTimer ? "arrow.up.right.circle.fill" : "play.circle.fill", 21, .peach)
         }
-        .frame(width: 404, height: 32)
-      }.at(228, 177)
+        .frame(width: 315, height: 32)
+      }.at(184, 177)
+      Color.tile.frame(width: 1, height: 20).at(365, 177)
     }.onAppear {
       store.agenda.refreshCalendar()
       store.agenda.refreshReminders()

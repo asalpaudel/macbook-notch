@@ -150,6 +150,11 @@ struct NoteEditor: View {
         editor.wrap(String(UnicodeScalar(96)))
       }.at(163, 184 + extra)
       if session.vault.unlocked == nil {
+        tool("Read in teleprompter", "text.alignleft", 14, .sun) {
+          let text = note.body
+          session.tools(.prompt)
+          session.script = text
+        }.disabled(note.body.isEmpty).at(366, 184 + extra)
         tool("Float as sticky note", "macwindow.on.rectangle", 14, .sun) {
           session.stickies.show(note, store: session.store)
         }.at(241, 184 + extra)

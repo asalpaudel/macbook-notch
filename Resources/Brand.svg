@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="MacBook Notch">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.82" y2="1">
+      <stop stop-color="#354866"/><stop offset=".28" stop-color="#161e32"/><stop offset=".7" stop-color="#080b17"/><stop offset="1" stop-color="#191938"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#eefbff" stop-opacity=".65"/><stop offset=".26" stop-color="#bed0ff" stop-opacity=".08"/><stop offset="1" stop-color="#8c99c8" stop-opacity=".36"/>
+    </linearGradient>
+    <linearGradient id="light" x1="0" y1="0" x2="1" y2=".36">
+      <stop stop-color="#a9fff5"/><stop offset=".34" stop-color="#60d4ff"/><stop offset=".69" stop-color="#8885ff"/><stop offset="1" stop-color="#f5a7ff"/>
+    </linearGradient>
+    <linearGradient id="reflection" x1="0" y1="0" x2=".42" y2="1">
+      <stop stop-color="#0daddd"/><stop offset=".44" stop-color="#274ce1"/><stop offset=".8" stop-color="#5944cb"/><stop offset="1" stop-color="#7a40b8"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".25" y1="0" x2=".7" y2="1">
+      <stop stop-color="#253c54"/><stop offset=".4" stop-color="#111b2b"/><stop offset="1" stop-color="#070817"/>
+    </linearGradient>
+  </defs>
+  <rect x="76" y="89" width="872" height="866" rx="205" fill="#000216" opacity=".16"/>
+  <rect x="71" y="71" width="882" height="882" rx="204" fill="url(#tile)" stroke="url(#edge)" stroke-width="6"/>
+  <path fill="url(#reflection)" d="M127 356 Q127 334 154 334 H870 Q897 334 897 356 C897 406 841 399 836 475 C827 637 824 799 604 799 H420 C200 799 197 637 188 475 C183 399 127 406 127 356Z"/>
+  <path fill="url(#light)" d="M116 307 Q116 279 151 279 H873 Q908 279 908 307 C908 355 831 358 820 445 C802 591 812 728 604 728 H420 C212 728 222 591 204 445 C193 358 116 355 116 307Z"/>
+  <path fill="url(#glass)" d="M151 287 H873 C704 287 821 643 598 643 H426 C203 643 320 287 151 287Z"/>
+  <path d="M151 285 H873" fill="none" stroke="url(#light)" stroke-width="17" stroke-linecap="round"/>
+  <path d="M360 444 V484 M436 413 V515 M512 377 V551 M588 405 V523 M664 444 V484" stroke="#050716" stroke-width="48" stroke-linecap="round" fill="none"/>
+  <path d="M360 439 V479 M436 408 V510 M512 372 V546 M588 400 V518 M664 439 V479" stroke="#f8fdff" stroke-width="43" stroke-linecap="round" fill="none"/>
+</svg>

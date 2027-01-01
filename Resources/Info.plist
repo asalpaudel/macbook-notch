@@ -4,8 +4,8 @@
 <key>CFBundleExecutable</key><string>Notch</string>
 <key>CFBundleName</key><string>MacBook Notch</string>
 <key>CFBundleIdentifier</key><string>com.asalpaudel.MacBookNotch</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Notch</string>
 <key>LSUIElement</key><true/>
@@ -13,6 +13,7 @@
 <key>NSHighResolutionCapable</key><true/>
 <key>NSAppleEventsUsageDescription</key><string>Read and control playback, or transfer selected notes to and from Apple Notes.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>Show your next meeting and its join link in Today.</string>
-<key>NSAudioCaptureUsageDescription</key><string>Animate the music waveform from system audio. Audio is never saved.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Analyze frequencies or adjust app volume using system audio. Audio is never saved.</string>
 <key>NSRemindersFullAccessUsageDescription</key><string>Show, create and complete Apple Reminders in Today.</string>
+<key>NSScreenCaptureUsageDescription</key><string>Record your main display when you select Record screen.</string>
 </dict></plist>

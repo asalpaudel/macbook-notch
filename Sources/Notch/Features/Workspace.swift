@@ -79,35 +79,37 @@ struct FileTile: View {
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
         Button("AirDrop") { session.store.share([item.url]) }
         Button(item.pinned ? "Unpin" : "Pin") {
-          if let i = session.store.data.shelf.firstIndex(where: { $0.id == item.id }) {
-            session.store.data.shelf[i].pinned.toggle()
+          if let i = session.store.data.currentItems.firstIndex(where: { $0.id == item.id }) {
+            session.store.data.currentItems[i].pinned.toggle()
           }
         }
-        Button("Remove from Shelf") { session.store.data.shelf.removeAll { $0.id == item.id } }
+        Button("Remove from Shelf") {
+          session.store.data.currentItems.removeAll { $0.id == item.id }
+        }
       }
   }
 }
 struct ShelfView: View {
   let session: Session
   var body: some View {
-    let files = session.store.data.shelf
+    let files = session.store.data.currentItems
     let selection = files.first { $0.id == session.selectedFile }
     ZStack {
-      line("Shelf", 15, .semibold).at(43, 20)
-      line("\(files.count) item" + (files.count == 1 ? "" : "s"), 12, .regular, .ash).left(
-        72, 20, 60)
+      ShelfPicker(session: session)
       tool("Download HTTPS link", "arrow.down.circle", 14, .sky) { session.downloadLink() }
         .disabled(session.store.jobs.current != nil).at(314, 174)
       tool("Open floating basket", "rectangle.on.rectangle", 13) { session.toggleBasket?() }.at(
         339, 20)
-      tool("Pin selection", selection?.pinned == true ? "pin.fill" : "pin", 13) {
-        if let i = files.firstIndex(where: { $0.id == session.selectedFile }) {
-          session.store.data.shelf[i].pinned.toggle()
-        }
-      }.disabled(selection == nil).at(370, 20)
-      Button("Clear") { session.store.data.shelf.removeAll { !$0.pinned } }.font(
-        .system(size: 13, weight: .medium)
-      ).foregroundStyle(Color.sky).help("Clear unpinned items").at(414, 20)
+      if !files.isEmpty {
+        tool("Pin selection", selection?.pinned == true ? "pin.fill" : "pin", 13) {
+          if let i = files.firstIndex(where: { $0.id == session.selectedFile }) {
+            session.store.data.currentItems[i].pinned.toggle()
+          }
+        }.disabled(selection == nil).at(370, 20)
+        Button("Clear") { session.store.data.currentItems.removeAll { !$0.pinned } }.font(
+          .system(size: 13, weight: .medium)
+        ).foregroundStyle(Color.sky).help("Clear unpinned items").at(414, 20)
+      }
       ScrollViewReader { reader in
         ScrollView(.horizontal) {
           LazyHStack(spacing: 9) {
@@ -115,11 +117,17 @@ struct ShelfView: View {
             Button {
               session.choose { session.store.data.add($0) }
             } label: {
-              VStack(spacing: 22) {
-                glyph("plus", 20, .ash)
-                line("Add files", 12.5, .medium, .ash)
+              VStack(spacing: files.isEmpty ? 6 : 22) {
+                glyph(
+                  files.isEmpty ? "tray.and.arrow.down" : "plus", 20, files.isEmpty ? .sky : .ash)
+                if files.isEmpty {
+                  line("Drop files here", 14, .semibold)
+                  line("or click to browse", 12, .medium, .ash)
+                } else {
+                  line("Add files", 12.5, .medium, .ash)
+                }
               }
-              .frame(width: 132, height: 107).background(
+              .frame(width: files.isEmpty ? 416 : 132, height: 107).background(
                 Color(0x18181b), in: RoundedRectangle(cornerRadius: 15)
               )
               .overlay(
@@ -130,7 +138,7 @@ struct ShelfView: View {
         }.onChange(of: files.count) { _, _ in
           if let last = files.last { reader.scrollTo(last.id, anchor: .trailing) }
         }
-      }.frame(width: 418, height: 110).at(230, 99)
+      }.frame(width: 418, height: 110).id(session.store.data.currentShelf).at(230, 99)
       glyph("hand.draw", 13, .ash).at(36, 174)
       TransferStatus(jobs: session.store.jobs).left(54, 174, 237)
       Button {
@@ -160,7 +168,7 @@ struct Basket: View {
       }
       ScrollView(.horizontal) {
         HStack {
-          ForEach(session.store.data.shelf) { item in
+          ForEach(session.store.data.currentItems) { item in
             FileTile(session: session, item: item, mini: true)
           }
           glyph("plus", 18, .sky).frame(width: 60, height: 68)
