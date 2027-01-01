@@ -36,6 +36,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       return
     }
     panel = PanelController(screen, store: Store())
+    if let id = prefs.string(forKey: "spotifyClient") {
+      Task { @MainActor [login = store.player.spotifyLogin] in await login.restore(id) }
+    }
     events = SystemEvents(store)
     screenshots = Screenshots(store)
     screenshotsActive = prefs.bool(forKey: "screenshots")

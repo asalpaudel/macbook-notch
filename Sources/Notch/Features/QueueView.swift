@@ -48,8 +48,7 @@ struct QueueView: View {
       loading = true
       failure = nil
       do {
-        let token = source == .spotify ? try await player.spotifyLogin.token() : ""
-        let items = try await player.loadQueue(source, token)
+        let items = try await player.upcoming(source)
         try Task.checkCancellation()
         tracks = items
       } catch {

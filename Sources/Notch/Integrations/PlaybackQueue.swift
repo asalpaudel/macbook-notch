@@ -8,27 +8,10 @@ struct QueueTrack: Decodable, Equatable {
 }
 
 enum PlaybackQueue {
-  private final class NoRedirects: NSObject, URLSessionTaskDelegate {
-    func urlSession(
-      _ session: URLSession, task: URLSessionTask,
-      willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-      completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-      completionHandler(nil)
-    }
-  }
-  private static let network: URLSession = {
-    let config = URLSessionConfiguration.ephemeral
-    config.httpCookieStorage = nil
-    config.urlCredentialStorage = nil
-    config.urlCache = nil
-    config.httpMaximumConnectionsPerHost = 3
-    config.timeoutIntervalForRequest = 12
-    return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
-  }()
+  enum Failure: Error { case unauthorized }
 
   static func cover(_ url: URL) async -> Data? {
-    guard let (bytes, response) = try? await network.data(from: url),
+    guard let (bytes, response) = try? await SpotifyOAuth.network.data(from: url),
       (response as? HTTPURLResponse)?.statusCode == 200, bytes.count < 2_000_000,
       !Task.isCancelled
     else { return nil }
@@ -64,11 +47,11 @@ enum PlaybackQueue {
     }
     var request = URLRequest(url: URL(string: "https://api.spotify.com/v1/me/player/queue")!)
     request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-    let (data, response) = try await network.data(for: request)
+    let (data, response) = try await SpotifyOAuth.network.data(for: request)
     switch (response as? HTTPURLResponse)?.statusCode {
     case 200: return try spotify(data)
     case 204: return []
-    case 401: throw OperationFailure("Reconnect Spotify in Settings → Music.")
+    case 401: throw Failure.unauthorized
     case 403: throw OperationFailure("Check account access in your Spotify dashboard.")
     case 429: throw OperationFailure("Spotify is busy. Try again in a minute.")
     default: throw OperationFailure("Couldn’t load the Spotify queue.")

@@ -103,9 +103,27 @@ enum MediaBridge {
   var wave = WaveStyle.bars
   private var artworkTint: Color = .peach
   var tint: Color { accent == .artwork ? artworkTint : accent.color }
-  let spotifyLogin = SpotifyLogin()
+  let spotifyLogin: SpotifyLogin
+  init(spotifyLogin: SpotifyLogin = SpotifyLogin()) {
+    self.spotifyLogin = spotifyLogin
+  }
   @ObservationIgnored var loadQueue: (Source, String) async throws -> [QueueTrack] = PlaybackQueue
     .load
+  @MainActor func upcoming(_ source: Source) async throws -> [QueueTrack] {
+    guard source == .spotify else { return try await loadQueue(source, "") }
+    let token = try await spotifyLogin.token()
+    do {
+      return try await loadQueue(.spotify, token)
+    } catch PlaybackQueue.Failure.unauthorized {
+      try Task.checkCancellation()
+      let refreshed = try await spotifyLogin.token(rejected: token)
+      do { return try await loadQueue(.spotify, refreshed) } catch PlaybackQueue.Failure
+        .unauthorized
+      {
+        throw OperationFailure("Spotify rejected access. Check Settings → Music.")
+      }
+    }
+  }
   var queueSource: Source? {
     PlaybackQueue.source(source, connected: spotifyLogin.connected)
   }

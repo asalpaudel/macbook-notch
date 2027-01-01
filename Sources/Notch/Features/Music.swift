@@ -219,7 +219,7 @@ struct MusicView: View {
         }
         Divider()
         Button("App volume mixer…") { session.tools(.mixer) }
-        Button("Disconnect") { player.select(nil) }
+        Button("Disconnect player") { player.select(nil) }
       } label: {
         glyph("airplayaudio", 15, .ash).frame(width: 30, height: 26)
       }
