@@ -8,6 +8,7 @@ enum MusicExtra: String {
 struct MusicSettings: View {
   let player: Player
   @AppStorage("browserDetection") var browser = false
+  @AppStorage("spotifyTimedLyrics") private var automaticLyrics = false
   @AppStorage("spectrum") var capture = false
   var body: some View {
 
@@ -20,6 +21,13 @@ struct MusicSettings: View {
       Text("Checks media in the active tab. Requires JavaScript from Apple Events in each browser.")
         .font(.caption).foregroundStyle(.secondary)
     }
+    Section("Lyrics") {
+      Toggle("Auto-sync lyrics for Spotify", isOn: $automaticLyrics)
+      Text(
+        "While Lyrics is open, send the song title and artist to LRCLIB for timed lyrics. You can also import a local .lrc file."
+      )
+      .font(.caption).foregroundStyle(.secondary)
+    }
     SpotifySettings(login: player.spotifyLogin, advanced: false)
   }
 }
@@ -27,6 +35,15 @@ struct MusicSettings: View {
 struct Lyric: Equatable {
   let time: Double
   let text: String
+  static func changes(_ lines: [Lyric], position: Double, playing: Bool, now: Date) -> [Date] {
+    guard playing else { return [now] }
+    return [now]
+      + lines.compactMap { line in
+        guard line.time > position else { return nil }
+        return now.addingTimeInterval(line.time - position + 0.01)
+      }
+  }
+
   static func parse(_ source: String) -> [Lyric] {
     source.components(separatedBy: .newlines).flatMap { line -> [Lyric] in
       let parts = line.components(separatedBy: "]")
@@ -44,39 +61,70 @@ struct Lyric: Equatable {
   }
 }
 enum MusicLookup {
-  static func fetch(_ req: URLRequest) async throws -> Data {
-    let (data, response) = try await URLSession.shared.data(for: req)
-    guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-      throw OperationFailure("Unavailable. Check access or try again.")
-    }
-    return data
+  private struct Match: Decodable {
+    let syncedLyrics: String?
+    let duration: Double?
   }
-  static func lyrics(_ track: Track) async throws -> [Lyric] {
+
+  static func shouldSync(enabled: Bool, source: Source?, track: Track) -> Bool {
+    enabled && source == .spotify && track.total > 0 && !track.artist.isEmpty
+      && !track.title.isEmpty
+  }
+
+  static func request(_ track: Track) throws -> URLRequest {
     var url = URLComponents(string: "https://lrclib.net/api/search")!
     url.queryItems = [
       .init(name: "track_name", value: track.title),
       .init(name: "artist_name", value: track.artist),
     ]
-    guard let target = url.url else { return [] }
-    var req = URLRequest(url: target)
-    req.setValue("MacBook Notch/0.1.0", forHTTPHeaderField: "User-Agent")
-    struct Match: Decodable {
-      let syncedLyrics: String?
-      let duration: Double?
+    url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    guard let target = url.url else { throw URLError(.badURL) }
+    var request = URLRequest(url: target)
+    let version =
+      Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+    request.setValue(
+      "MacBook Notch/" + version + " (https://github.com/asalpaudel/macbook-notch)",
+      forHTTPHeaderField: "User-Agent")
+    return request
+  }
+
+  static func timedLines(_ data: Data, duration: Double) throws -> [Lyric] {
+    let matches = try JSONDecoder().decode([Match].self, from: data)
+    func difference(_ item: Match) -> Double {
+      item.duration.map { abs($0 - duration) } ?? .infinity
     }
-    let matches = try JSONDecoder().decode([Match].self, from: try await fetch(req))
-    let best = matches.filter { $0.syncedLyrics != nil }.min {
-      abs(($0.duration ?? 0) - track.total) < abs(($1.duration ?? 0) - track.total)
+    for match in matches.sorted(by: { difference($0) < difference($1) }) {
+      guard let text = match.syncedLyrics,
+        duration <= 0 || match.duration == nil || difference(match) <= 5
+      else { continue }
+      let lines = Lyric.parse(text)
+      if !lines.isEmpty { return lines }
     }
-    return Lyric.parse(best?.syncedLyrics ?? "")
+    return []
+  }
+
+  private static let session = MusicHTTP.session()
+  static func lyrics(_ track: Track) async throws -> [Lyric] {
+    let (data, response) = try await session.data(for: request(track))
+    try Task.checkCancellation()
+    guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+      throw OperationFailure("Lyrics unavailable.")
+    }
+    return try timedLines(data, duration: track.total)
   }
 }
+
 struct LyricsView: View {
   let session: Session
   let track: Track
   var lyrics: [Lyric] { player.lyrics }
   @State private var message = "Send title and artist to LRCLIB to find timed lyrics."
+  @AppStorage("spotifyTimedLyrics") private var automaticLyrics = false
   @State private var lookup = false
+  @State private var attempts = 0
+  private var automatic: Bool {
+    MusicLookup.shouldSync(enabled: automaticLyrics, source: player.source, track: track)
+  }
   var player: Player { session.store.player }
   var body: some View {
     VStack(spacing: 6) {
@@ -84,7 +132,7 @@ struct LyricsView: View {
       if lyrics.isEmpty {
         line(message, 12, .medium, .ash)
         HStack {
-          chip(lookup ? "Searching…" : "Find lyrics", 116, player.tint) { lookup = true }
+          chip(lookup ? "Searching…" : "Find lyrics", 116, player.tint) { attempts += 1 }
             .disabled(lookup)
           chip("Import .lrc", 112, .sky) {
             session.choose { urls in
@@ -102,8 +150,11 @@ struct LyricsView: View {
           }.disabled(lookup)
         }
       } else {
-        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-          let index = lyrics.lastIndex { $0.time <= player.position } ?? -1
+        let changes = Lyric.changes(
+          lyrics, position: player.position, playing: track.playing, now: .now)
+        TimelineView(.explicit(changes)) { _ in
+          let position = player.position
+          let index = lyrics.lastIndex { $0.time <= position } ?? -1
           VStack(spacing: 0) {
             ForEach(max(0, index - 1)..<min(lyrics.count, max(index + 2, 3)), id: \.self) { i in
               Button {
@@ -117,15 +168,31 @@ struct LyricsView: View {
           }
         }
       }
-    }.task(id: lookup) {
-      guard lookup else { return }
-      do {
-        defer { lookup = false }
-        let found = try await MusicLookup.lyrics(track)
-        guard player.track?.key == track.key, !Task.isCancelled else { return }
-        player.lyrics = found
-        message = "No synced lyrics found. Try a local .lrc file."
-      } catch { message = error.localizedDescription }
+    }
+    .task(id: automatic) {
+      if automatic { await search() }
+    }
+    .task(id: attempts) {
+      if attempts > 0 { await search() }
+    }
+  }
+
+  private func search() async {
+    guard lyrics.isEmpty, !lookup else { return }
+    let source = player.source
+    lookup = true
+    defer { lookup = false }
+    do {
+      try await Task.sleep(for: .milliseconds(350))
+      guard player.track?.key == track.key, source == player.source, lyrics.isEmpty else { return }
+      let found = try await MusicLookup.lyrics(track)
+      guard player.track?.key == track.key, source == player.source, !Task.isCancelled,
+        lyrics.isEmpty
+      else { return }
+      player.lyrics = found
+      message = "No synced lyrics found. Try a local .lrc file."
+    } catch {
+      if !Task.isCancelled { message = "LRCLIB unavailable. Retry or import a local .lrc file." }
     }
   }
 }

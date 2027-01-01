@@ -125,7 +125,7 @@ enum MediaBridge {
     }
   }
   var queueSource: Source? {
-    PlaybackQueue.source(source, connected: spotifyLogin.connected)
+    PlaybackQueue.source(source, configured: spotifyLogin.configured)
   }
   var lyrics = [Lyric]()
   let spectrum = Spectrum()

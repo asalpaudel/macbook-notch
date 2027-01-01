@@ -15,15 +15,15 @@ Built with SwiftUI and AppKit. Runs on Apple silicon and Intel Macs with macOS 1
 3. Open **MacBook Notch** from Applications. Look for the waveform in the menu bar. The app runs without a Dock icon.
 4. Hover over the top center of your screen. Click the waveform for **Settings → General → Launch at login**.
 
-**First launch** — The 0.3.3 community build is locally signed and has no Apple notarization. macOS may block it. Check the release and read [Apple’s guidance for your specific alert](https://support.apple.com/en-us/102445). Only proceed if you trust the source. Managed Macs may require administrator approval. For updates, quit the app and replace it with the latest download.
+**First launch** — The 0.3.4 community build is locally signed and has no Apple notarization. macOS may block it. Check the release and read [Apple’s guidance for your specific alert](https://support.apple.com/en-us/102445). Only proceed if you trust the source. Managed Macs may require administrator approval. For updates, quit the app and replace it with the latest download.
 
-To check the downloaded disk image, save the matching `.sha256` file in the same directory and run `shasum -a 256 -c MacBook-Notch-0.3.3.dmg.sha256` there. This checks file integrity. It cannot verify publisher identity.
+To check the downloaded disk image, save the matching `.sha256` file in the same directory and run `shasum -a 256 -c MacBook-Notch-0.3.4.dmg.sha256` there. This checks file integrity. It cannot verify publisher identity.
 
 ## Explore the notch
 
 | Area | What you can do |
 | --- | --- |
-| **Music** | Detect Spotify or Apple Music, seek, swipe with two fingers to skip tracks, see album colors, load timed lyrics and choose a playback source. |
+| **Music** | Detect Spotify or Apple Music, seek, swipe with two fingers to skip tracks, see album colors, click the song to open its player and follow timed lyrics. |
 | **Shelf** | Drop files, folders, text or links. Switch shelves, pin destinations, send via AirDrop and collect screenshots. Right-click for ZIP, image conversion, compression, background removal and text extraction. |
 | **Notes** | Search, use checklists, float a sticky note, import or export an Apple Note, protect a note with Touch ID or read a script from the teleprompter. |
 | **Clips** | Opt into temporary text and image clipboard history. Pin a clip or send an image to Shelf. |
@@ -32,7 +32,9 @@ To check the downloaded disk image, save the matching `.sha256` file in the same
 
 Press **⌘K** with the notch focused to search or run a quick action. **⌘1–5** follow your tab order. **Escape** closes the panel. Set click and swipe actions in **Tabs & gestures**. Choose **Appearance** for compact widgets, the Minimal layout, full-screen hiding and per-display sizing.
 
-**Up Next** shows Apple Music playlist order or your signed-in Spotify queue. For optional Spotify queue access, see [Settings → Advanced](docs/Guide.md#spotify-queue). Spotify queue sign-in survives restarts using the macOS login keychain. **Settings → Music → Disconnect Spotify** removes the saved session. Standard playback controls work without developer setup.
+**Lyrics** follows playback with a local LRC file or optional [LRCLIB](https://lrclib.net/docs) lookup. Auto-sync for Spotify is off by default. When enabled, opening Lyrics sends the title and artist to LRCLIB for each song.
+
+**Up Next** shows Apple Music playlist order or your signed-in Spotify queue. For optional Spotify queue access, see [Settings → Advanced](docs/Guide.md#spotify-queue). The list icon beside the source picker stays available after setup. If prompted, sign in there and look for **Saved in Keychain** in Settings → Music before restarting. **Settings → Music → Disconnect Spotify** removes the saved session. Standard playback controls work without developer setup.
 
 ## Privacy and performance
 

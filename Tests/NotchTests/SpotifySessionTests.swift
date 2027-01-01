@@ -46,6 +46,54 @@ private actor TestExchange {
 }
 
 @MainActor struct SpotifySessionTests {
+  @Test func queueShowsRecoveryOnlyForConfiguredSpotify() async {
+    let vault = TestVault()
+    let login = SpotifyLogin(vault: vault)
+    let player = Player(spotifyLogin: login)
+    player.source = .spotify
+    await login.restore("  ")
+    #expect(player.queueSource == nil)
+    await login.restore("fixture")
+    #expect(player.queueSource == .spotify)
+    #expect(!login.connected)
+    #expect(!login.saved)
+    await vault.lock(true)
+    await login.restore("fixture")
+    #expect(login.state == .locked)
+    #expect(player.queueSource == .spotify)
+    await vault.lock(false)
+    try? await vault.save("saved", client: "fixture")
+    await login.restore("fixture")
+    #expect(login.saved)
+    #expect(login.connected)
+    await login.disconnect()
+    #expect(!login.saved)
+    login.configure("")
+    #expect(player.queueSource == nil)
+  }
+
+  @Test func queueAfterRelaunchRefreshesWithoutSignIn() async throws {
+    let vault = TestVault()
+    let endpoint = TestExchange()
+    let first = SpotifyLogin(vault: vault) { try await endpoint.reply($0) }
+    await first.finishSignIn(client: "fixture", code: "test", verifier: "example")
+    #expect(first.saved)
+    let next = SpotifyLogin(vault: vault) { try await endpoint.reply($0) }
+    let player = Player(spotifyLogin: next)
+    player.source = .spotify
+    player.loadQueue = { source, access in
+      #expect(source == .spotify)
+      #expect(access == "next")
+      return [QueueTrack(title: "Fixture", artist: "Music", seconds: 90)]
+    }
+    await next.restore("fixture")
+    let source = try #require(player.queueSource)
+    let queue = try await player.upcoming(source)
+    #expect(queue.count == 1)
+    #expect(next.saved)
+    #expect(await endpoint.count == 2)
+  }
+
   @Test func queueRetriesOnlyOnceOnUnauthorized() async throws {
     let vault = TestVault()
     let endpoint = TestExchange()
@@ -75,6 +123,12 @@ private actor TestExchange {
     #expect(!login.message.isEmpty)
     #expect(try await login.token() == "first")
     #expect(await vault.stored == nil)
+    #expect(!login.saved)
+    await vault.lock(false)
+    await login.retrySave()
+    #expect(login.saved)
+    #expect(await vault.stored == "saved")
+    #expect(await endpoint.count == 1)
   }
 
   @Test func relaunchAndRotation() async throws {

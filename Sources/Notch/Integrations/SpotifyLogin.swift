@@ -2,7 +2,7 @@ import CryptoKit
 import Network
 import SwiftUI
 
-enum SpotifyOAuth {
+enum MusicHTTP {
   private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(
       _ session: URLSession, task: URLSessionTask,
@@ -12,7 +12,7 @@ enum SpotifyOAuth {
       completionHandler(nil)
     }
   }
-  static let network: URLSession = {
+  static func session() -> URLSession {
     let config = URLSessionConfiguration.ephemeral
     config.httpCookieStorage = nil
     config.urlCredentialStorage = nil
@@ -20,8 +20,11 @@ enum SpotifyOAuth {
     config.httpMaximumConnectionsPerHost = 3
     config.timeoutIntervalForRequest = 12
     return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
-  }()
+  }
+}
 
+enum SpotifyOAuth {
+  static let network = MusicHTTP.session()
   enum Failure: Error { case invalidGrant }
   static let redirect = "http://127.0.0.1:43821/callback"
   static func encode(_ bytes: Data) -> String {
@@ -95,7 +98,14 @@ enum SpotifyOAuth {
   var connected: Bool { state == .connected }
   private(set) var message = ""
   @ObservationIgnored private var listener: NWListener?
-  @ObservationIgnored private var client = ""
+  private(set) var client = ""
+  private(set) var saved = false
+  var configured: Bool { !client.isEmpty }
+
+  @MainActor func configure(_ id: String) {
+    guard state == .idle || state == .locked else { return }
+    client = id.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
   @ObservationIgnored private var access = ""
   @ObservationIgnored private var renewal: String?
   @ObservationIgnored private var expiry = Date.distantPast
@@ -112,19 +122,19 @@ enum SpotifyOAuth {
 
   @MainActor func restore(_ id: String) async {
     guard state == .idle || state == .locked else { return }
-    let id = id.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !id.isEmpty else { return }
+    configure(id)
+    guard configured else { return }
     state = .restoring
     message = ""
     let version = generation
     do {
-      let token = try await vault.load(client: id)
+      let token = try await vault.load(client: client)
       guard version == generation else { return }
       guard let token else {
         state = .idle
         return
       }
-      client = id
+      saved = true
       renewal = token
       state = .connected
     } catch {
@@ -140,7 +150,7 @@ enum SpotifyOAuth {
     listener = nil
     refreshing?.cancel()
     refreshing = nil
-    client = ""
+    saved = false
     access = ""
     expiry = .distantPast
     renewal = nil
@@ -167,8 +177,8 @@ enum SpotifyOAuth {
     let verifier = SpotifyOAuth.nonce()
     let oauthState = SpotifyOAuth.nonce()
     let version = generation
-    client = id.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !client.isEmpty,
+    configure(id)
+    guard configured,
       let url = SpotifyOAuth.authorization(client: client, verifier: verifier, state: oauthState)
     else { return }
     let params = NWParameters.tcp
@@ -197,26 +207,41 @@ enum SpotifyOAuth {
           connection.cancel()
           return
         }
-        let reply =
-          "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nReturn to MacBook Notch to see sign-in status."
-        connection.send(
-          content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
+        func reply(_ status: String) {
+          let header =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
+          connection.send(
+            content: Data((header + status).utf8),
+            completion: .contentProcessed { _ in connection.cancel() })
+        }
         self.listener?.cancel()
         self.listener = nil
         self.state = .exchanging
         guard !code.isEmpty else {
           self.cancel()
           self.message = "Sign-in cancelled."
+          reply(self.message)
           return
         }
         Task { @MainActor in
           guard self.generation == version else { return }
           await self.finishSignIn(client: self.client, code: code, verifier: verifier)
+          if self.connected && self.saved {
+            reply(
+              "Spotify is connected. MacBook Notch verified your sign-in in Keychain. You can close this tab."
+            )
+          } else if self.connected {
+            reply(
+              "Connected for this session only. In MacBook Notch, open Settings > Music and retry saving to Keychain before quitting."
+            )
+          } else {
+            reply("Spotify sign-in did not finish. Open MacBook Notch > Settings > Music to retry.")
+          }
         }
       }
       server.newConnectionHandler = { connection in
         connection.start(queue: .main)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { connection.cancel() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { connection.cancel() }
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
           Task { @MainActor in receive(connection, data) }
         }
@@ -252,19 +277,34 @@ enum SpotifyOAuth {
   @MainActor private func accept(_ tokens: SpotifyOAuth.Tokens, version: Int) async throws {
     guard generation == version else { throw CancellationError() }
     if let next = tokens.refresh_token?.nonempty {
-      do {
-        try await vault.save(next, client: client)
-        guard generation == version else { throw CancellationError() }
-        message = ""
-      } catch {
-        guard generation == version else { throw CancellationError() }
-        message = "Keychain couldn’t save this session. You may need to sign in after restarting."
-      }
       renewal = next
+      saved = false
+      await persist(next, version: version)
+      guard generation == version else { throw CancellationError() }
     }
     guard renewal != nil else { throw OperationFailure("Spotify didn’t return a refresh token.") }
     access = tokens.access_token
     expiry = Date().addingTimeInterval(Double(tokens.expires_in) - 60)
+  }
+
+  @MainActor private func persist(_ token: String, version: Int) async {
+    do {
+      try await vault.save(token, client: client)
+      guard generation == version, renewal == token else { return }
+      let stored = try await vault.load(client: client)
+      guard generation == version, renewal == token else { return }
+      saved = stored == token
+    } catch {
+      guard generation == version, renewal == token else { return }
+      saved = false
+    }
+    message =
+      saved ? "" : "Session only. Unlock your login keychain and retry saving before quitting."
+  }
+
+  @MainActor func retrySave() async {
+    guard connected, !saved, let renewal else { return }
+    await persist(renewal, version: generation)
   }
 
   @MainActor func token(rejected: String? = nil) async throws -> String {
@@ -340,6 +380,7 @@ struct SpotifySettings: View {
                 client = $0
               }), prompt: Text("Paste your public client ID")
           )
+          .onChange(of: client) { _, id in login.configure(id) }
           .onSubmit { editingID = false }
           .disabled(login.state != .idle)
         }
@@ -352,7 +393,12 @@ struct SpotifySettings: View {
         switch login.state {
         case .connected:
           LabeledContent("Up Next") {
-            Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            if login.saved {
+              Label("Saved in Keychain", systemImage: "checkmark.circle.fill").foregroundStyle(
+                .green)
+            } else {
+              Button("Retry saving to Keychain") { Task { await login.retrySave() } }
+            }
           }
           Button("Disconnect Spotify") { Task { await login.disconnect() } }
         case .removalFailed:

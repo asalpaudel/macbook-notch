@@ -47,7 +47,7 @@ struct VisualTests {
       RunLoop.main.run(until: Date().addingTimeInterval(0.65))
       view.layoutSubtreeIfNeeded()
       view.displayIfNeeded()
-      let height: CGFloat = name.hasPrefix("queue") ? 436 : 340
+      let height: CGFloat = name.hasPrefix("queue") || name.hasPrefix("lyrics") ? 436 : 340
       let crop = CGRect(
         x: 0, y: view.bounds.height - height, width: view.bounds.width, height: height)
       let rep = try #require(view.bitmapImageRepForCachingDisplay(in: crop))
@@ -87,8 +87,14 @@ struct VisualTests {
     try shot("queue")
     store.player.source = .spotify
     try shot("queue-hidden")
+    store.player.spotifyLogin.configure("fixture")
+    s.musicExtra = .queue
+    try shot("queue-connect")
     s.musicExtra = .lyrics
     try shot("lyrics")
+    store.player.lyrics = Lyric.parse(
+      "[00:07]Sunday skies\n[01:30]The light changes\n[02:03]On the way home")
+    try shot("lyrics-timed")
     s.musicExtra = nil
     s.close()
     s.compact = true

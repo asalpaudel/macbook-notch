@@ -139,7 +139,8 @@ enum Surface: Hashable {
         h = 182
       } else {
         switch visibleMusicExtra {
-        case .queue: h = 398
+        case .queue:
+          h = store.player.source == .spotify && !store.player.spotifyLogin.connected ? 342 : 398
         case .lyrics: h = 342
         case nil: h = 231
         }

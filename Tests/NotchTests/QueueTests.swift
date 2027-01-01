@@ -4,12 +4,12 @@ import Testing
 @testable import Notch
 
 struct QueueTests {
-  @Test func visibilityFollowsSourceAndSession() {
-    #expect(PlaybackQueue.source(.spotify, connected: false) == nil)
-    #expect(PlaybackQueue.source(.spotify, connected: true) == .spotify)
-    #expect(PlaybackQueue.source(.music, connected: false) == .music)
+  @Test func visibilityFollowsSourceAndConfiguration() {
+    #expect(PlaybackQueue.source(.spotify, configured: false) == nil)
+    #expect(PlaybackQueue.source(.spotify, configured: true) == .spotify)
+    #expect(PlaybackQueue.source(.music, configured: false) == .music)
     for source: Source? in [nil, .chrome, .safari] {
-      #expect(PlaybackQueue.source(source, connected: true) == nil)
+      #expect(PlaybackQueue.source(source, configured: true) == nil)
     }
   }
 

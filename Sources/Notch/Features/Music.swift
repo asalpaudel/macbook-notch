@@ -135,25 +135,33 @@ struct MusicView: View {
         Wave(playing: t.playing, player: player).at(43, 18)
         extraButton(.lyrics, "quote.bubble").at(86, 18)
         if let source = player.queueSource {
-          extraButton(.queue, "list.bullet").at(383, 18)
+          extraButton(.queue, "music.note.list").at(383, 18)
           if session.visibleMusicExtra == .queue {
-            QueueView(player: player, source: source)
-              .id(t.key + source.rawValue)
-              .frame(width: 414, height: 166).at(230, 258)
+            if source == .spotify && !player.spotifyLogin.connected {
+              SpotifyQueueAccess(login: player.spotifyLogin, tint: player.tint)
+                .frame(width: 414, height: 105).at(230, 230)
+            } else {
+              QueueView(player: player, source: source)
+                .id(t.key + source.rawValue)
+                .frame(width: 414, height: 166).at(230, 258)
+            }
           }
         }
         if session.visibleMusicExtra == .lyrics {
           LyricsView(session: session, track: t).id(t.key + (player.source?.rawValue ?? ""))
             .frame(width: 410, height: 105).at(230, 230)
         }
-        Button {
-          if let url = player.source?.url { NSWorkspace.shared.open(url) }
-        } label: {
+        let openLabel = "Open " + (player.source?.rawValue ?? "player")
+        Button(action: openPlayer) {
           Art(player: player).frame(width: 74, height: 74).scaleEffect(t.playing ? 1 : 0.92)
             .animation(.easeInOut(duration: 0.24), value: t.playing)
-        }.help("Open player").at(59, 77)
-        line(t.title, 18, .semibold).left(112, 55, 287)
-        line(t.artist, 14, .medium, .ash).left(112, 77, 290)
+        }.help(openLabel).accessibilityLabel(openLabel).at(59, 77)
+        Button(action: openPlayer) {
+          VStack(alignment: .leading, spacing: 0) {
+            line(t.title, 18, .semibold).frame(height: 22)
+            line(t.artist, 14, .medium, .ash).frame(height: 22)
+          }.frame(width: 287, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain).help(openLabel).accessibilityHint(openLabel).at(255.5, 66)
         let liked = session.store.data.hearts.contains(t.key)
         tool("Save favorite locally", liked ? "heart.fill" : "heart", 17, liked ? .peach : .white) {
           if liked {
@@ -229,6 +237,14 @@ struct MusicView: View {
       if source == nil && session.musicExtra == .queue { session.musicExtra = nil }
     }
   }
+  private func openPlayer() {
+    guard let url = player.source?.url else { return }
+    session.close()
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = true
+    NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+  }
+
   private func extraButton(_ extra: MusicExtra, _ icon: String) -> some View {
     let selected = session.visibleMusicExtra == extra
     return tool(extra.rawValue, icon, 14, selected ? player.tint : .ash) {

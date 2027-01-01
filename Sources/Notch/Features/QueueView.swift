@@ -19,6 +19,10 @@ struct QueueView: View {
             .background(player.tint.opacity(0.15), in: Capsule())
         }
         Spacer()
+        if source == .spotify && !player.spotifyLogin.saved {
+          chip("Retry saving sign-in", 148, .sun) { Task { await player.spotifyLogin.retrySave() } }
+            .help("Session only. Retry saving to your login keychain.")
+        }
         if loading {
           ProgressView().controlSize(.small).frame(width: 28, height: 28)
         } else {
@@ -106,6 +110,36 @@ private struct QueueCover: View {
       image = nil
       guard let url, let bytes = await PlaybackQueue.cover(url), !Task.isCancelled else { return }
       image = ArtworkColor.thumbnail(bytes)
+    }
+  }
+}
+
+struct SpotifyQueueAccess: View {
+  let login: SpotifyLogin
+  let tint: Color
+
+  var body: some View {
+    VStack(spacing: 7) {
+      Divider()
+      line("Up Next", 14, .semibold)
+      switch login.state {
+      case .idle:
+        line(
+          login.message.isEmpty ? "Connect Spotify to see your queue." : login.message, 12, .medium,
+          .ash)
+        chip("Sign in with Spotify", 164, tint) { login.connect(login.client) }
+      case .locked:
+        line("Unlock your login keychain to restore Spotify.", 12, .medium, .ash)
+        chip("Retry Keychain", 148, tint) { Task { await login.restore(login.client) } }
+      case .waiting:
+        line("Finish signing in with Spotify in your browser.", 12, .medium, .ash)
+        chip("Cancel", 90, tint) { login.cancel() }
+      case .removalFailed:
+        line("Unlock Keychain to finish disconnecting.", 12, .medium, .ash)
+        chip("Retry disconnect", 148, tint) { Task { await login.disconnect() } }
+      case .restoring, .exchanging, .removing, .connected:
+        ProgressView().controlSize(.small)
+      }
     }
   }
 }

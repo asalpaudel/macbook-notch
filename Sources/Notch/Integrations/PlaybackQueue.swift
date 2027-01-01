@@ -18,10 +18,10 @@ enum PlaybackQueue {
     return bytes
   }
 
-  static func source(_ source: Source?, connected: Bool) -> Source? {
+  static func source(_ source: Source?, configured: Bool) -> Source? {
     switch source {
     case .music: .music
-    case .spotify where connected: .spotify
+    case .spotify where configured: .spotify
     default: nil
     }
   }
