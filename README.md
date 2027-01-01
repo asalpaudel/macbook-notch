@@ -15,9 +15,9 @@ Built with SwiftUI and AppKit. Runs on Apple silicon and Intel Macs with macOS 1
 3. Open **MacBook Notch** from Applications. Look for the waveform in the menu bar. The app runs without a Dock icon.
 4. Hover over the top center of your screen. Click the waveform for **Settings → General → Launch at login**.
 
-**First launch** — The 0.3.0 community build is locally signed and has no Apple notarization. macOS may block it. Check the release and read [Apple’s guidance for your specific alert](https://support.apple.com/en-us/102445). Only proceed if you trust the source. Managed Macs may require administrator approval. For updates, quit the app and replace it with the latest download.
+**First launch** — The 0.3.1 community build is locally signed and has no Apple notarization. macOS may block it. Check the release and read [Apple’s guidance for your specific alert](https://support.apple.com/en-us/102445). Only proceed if you trust the source. Managed Macs may require administrator approval. For updates, quit the app and replace it with the latest download.
 
-To check the downloaded disk image, save the matching `.sha256` file in the same directory and run `shasum -a 256 -c MacBook-Notch-0.3.0.dmg.sha256` there. This checks file integrity. It cannot verify publisher identity.
+To check the downloaded disk image, save the matching `.sha256` file in the same directory and run `shasum -a 256 -c MacBook-Notch-0.3.1.dmg.sha256` there. This checks file integrity. It cannot verify publisher identity.
 
 ## Explore the notch
 
@@ -37,7 +37,7 @@ Press **⌘K** with the notch focused to search or run a quick action. **⌘1–
 - Notes, tasks and file references stay on your Mac. Clearing Shelf leaves original files in place. Clipboard history stays in memory until you turn it off or quit. Sensitive content can still be captured when collection is on.
 - Desktop music control uses Automation. Calendar, Reminders, screen recording and experimental notification mirroring have separate permissions. Review **Settings → Permissions**. Optional services, data locations and protected-note recovery limits are covered in the [guide](docs/Guide.md).
 - The default waveform uses Core Animation. Live frequency analysis and the experimental per-app volume mixer use system audio only when enabled or in use. Both require macOS 14.2 or later. The mixer needs a compatible stereo output. Use **Reset all** to restore normal routing.
-- Playback notifications reduce background checks. Artwork uses small thumbnails, image history has a memory budget and Low Power Mode reduces motion. System volume and brightness indicators remain with macOS.
+- Playback notifications reduce background checks. Artwork uses small thumbnails, image history has a memory budget and Low Power Mode requests a lower waveform frame rate. Reduce Motion keeps the waveform still. System volume and brightness indicators remain with macOS.
 
 ## Build from source
 

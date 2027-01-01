@@ -8,7 +8,7 @@ struct Wave: View {
   var body: some View {
     WaveformLayer(
       playing: playing, style: player.wave, tint: player.tint, levels: player.spectrum.levels,
-      reduced: reduced || player.lowPower
+      reduced: reduced, lowPower: player.lowPower
     ).frame(width: 24, height: 20)
   }
 }
@@ -19,6 +19,7 @@ private struct WaveformLayer: NSViewRepresentable {
   let tint: Color
   let levels: [Double]?
   let reduced: Bool
+  let lowPower: Bool
   func makeNSView(context: Context) -> NSView {
     let view = NSView()
     view.wantsLayer = true
@@ -35,6 +36,7 @@ private struct WaveformLayer: NSViewRepresentable {
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
     let bars = style == .bars
+    let cadence: Float = lowPower ? 15 : 30
     for (i, bar) in (view.layer?.sublayers ?? []).prefix(6).enumerated() {
       let base = [7.0, 14, 18, 10, 16, 8][i]
       let level = playing ? levels?[i] ?? base : 3
@@ -46,12 +48,14 @@ private struct WaveformLayer: NSViewRepresentable {
         continue
       }
       let key = bars ? "transform.scale.y" : "position.y"
-      if bar.animation(forKey: key) != nil { continue }
+      if bar.animation(forKey: key)?.preferredFrameRateRange.preferred == cadence { continue }
       bar.removeAllAnimations()
       let pulse = CABasicAnimation(keyPath: key)
       pulse.fromValue = bars ? 0.32 : 6.0
       pulse.toValue = bars ? 1.0 : 14.0
-      pulse.duration = 0.27 + Double((i * 7) % 5) * 0.051
+      pulse.preferredFrameRateRange = CAFrameRateRange(
+        minimum: lowPower ? 10 : 20, maximum: cadence, preferred: cadence)
+      pulse.duration = (lowPower ? 0.36 : 0.27) + Double((i * 7) % 5) * 0.051
       pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
       pulse.autoreverses = true
       pulse.repeatCount = .infinity
