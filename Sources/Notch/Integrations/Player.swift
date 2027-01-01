@@ -1,5 +1,5 @@
-import AppKit
 import Observation
+import SwiftUI
 
 enum Source: String, CaseIterable {
   case music = "Music"
@@ -76,14 +76,20 @@ enum MediaBridge {
       shuffle:!!a.\(music ? "shuffleEnabled":"shuffling")(),art:\(music ? "\"\"" : "t.artworkUrl()||\"\"")})
       """
   }
-  static func run(_ script: String) -> Data? {
+  static func run(_ script: String, input: Data? = nil) -> Data? {
     let proc = Process()
     let pipe = Pipe()
     proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
     proc.arguments = ["-l", "JavaScript", "-e", script]
     proc.standardOutput = pipe
     proc.standardError = FileHandle.nullDevice
+    let incoming = Pipe()
+    if input != nil { proc.standardInput = incoming }
     do { try proc.run() } catch { return nil }
+    if let input {
+      try? incoming.fileHandleForWriting.write(contentsOf: input)
+      try? incoming.fileHandleForWriting.close()
+    }
     let bytes = pipe.fileHandleForReading.readDataToEndOfFile()
     proc.waitUntilExit()
     return proc.terminationStatus == 0 ? bytes : nil
@@ -91,7 +97,18 @@ enum MediaBridge {
 }
 @Observable final class Player {
   var source: Source? = Source(rawValue: UserDefaults.standard.string(forKey: "source") ?? "")
+  var automatic = UserDefaults.standard.string(forKey: "source") == nil
   var track: Track?
+  var tint: Color = .peach
+  var queueToken = ""
+  var lyrics = [Lyric]()
+  let spectrum = Spectrum()
+  func detect() {
+    select(nil)
+    UserDefaults.standard.removeObject(forKey: "source")
+    automatic = true
+    refresh()
+  }
   var art: NSImage?
   var message = "Choose a player to start."
   var position: Double {
@@ -105,40 +122,58 @@ enum MediaBridge {
   func select(_ s: Source?) {
     request += 1
     pending = false
+    automatic = false
     source = s
     track = nil
+    lyrics = []
     art = nil
     message = "Choose a player to start."
-    UserDefaults.standard.set(s?.rawValue, forKey: "source")
+    UserDefaults.standard.set(s?.rawValue ?? "off", forKey: "source")
     guard let s, let url = s.url else { return }
     NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, _ in
       DispatchQueue.main.async { self.refresh() }
     }
   }
   func refresh(_ action: Playback? = nil) {
-    guard let s = source, !pending || action != nil else { return }
-    guard !NSRunningApplication.runningApplications(withBundleIdentifier: s.id).isEmpty else {
+    guard !pending || action != nil else { return }
+    let candidates =
+      automatic && action == nil
+      ? (source == .music ? [Source.music, .spotify] : [.spotify, .music])
+      : [source].compactMap { $0 }
+    let running = candidates.filter {
+      !NSRunningApplication.runningApplications(withBundleIdentifier: $0.id).isEmpty
+    }
+    guard let first = running.first else {
       track = nil
+      if !lyrics.isEmpty { lyrics = [] }
       art = nil
-      message = "Open \(s.rawValue) to start."
+      message = automatic ? "Open Spotify or Music." : "Choose a player to start."
       return
     }
     request += 1
     let token = request
     pending = true
     worker.async {
-      let t = MediaBridge.run(MediaBridge.script(s, action)).flatMap {
-        try? JSONDecoder().decode(Track.self, from: $0)
-      }.flatMap { track -> Track? in
-        guard track.seconds.isFinite, track.total.isFinite, (0...1e9).contains(track.total),
-          (0...1).contains(track.volume), !track.title.isEmpty
-        else { return nil }
-        return track
+      var best: (Source, Track)?
+      for s in running {
+        let t = MediaBridge.run(MediaBridge.script(s, action)).flatMap {
+          try? JSONDecoder().decode(Track.self, from: $0)
+        }.flatMap { track -> Track? in
+          guard track.seconds.isFinite, track.total.isFinite, (0...1e9).contains(track.total),
+            (0...1).contains(track.volume), !track.title.isEmpty
+          else { return nil }
+          return track
+        }
+        if let t, best == nil || t.playing { best = (s, t) }
+        if best?.1.playing == true { break }
       }
+      let s = best?.0 ?? first
+      let t = best?.1
       DispatchQueue.main.async {
         guard self.request == token else { return }
         self.pending = false
-        let changed = t?.key != self.track?.key
+        let changed = t?.key != self.track?.key || self.source != s
+        self.source = s
         self.track = t
         self.sampled = Date()
         self.message =
@@ -146,6 +181,8 @@ enum MediaBridge {
           ? "Check active tab and browser permissions."
           : "Start playback or check Automation access."
         if changed {
+          self.lyrics = []
+          self.tint = .peach
           self.art = nil
           if let t { self.cover(t, s) }
         }
@@ -155,7 +192,10 @@ enum MediaBridge {
   private func cover(_ song: Track, _ s: Source) {
     let apply: (Data) -> Void = { data in
       DispatchQueue.main.async {
-        if self.track?.key == song.key && self.source == s { self.art = NSImage(data: data) }
+        if self.track?.key == song.key && self.source == s {
+          self.art = NSImage(data: data)
+          self.tint = ArtworkColor.tint(self.art)
+        }
       }
     }
     if s == .spotify, let url = URL(string: song.art), url.scheme == "https" {

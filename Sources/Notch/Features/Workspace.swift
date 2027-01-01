@@ -74,6 +74,7 @@ struct FileTile: View {
       }
       .onDrag { NSItemProvider(object: item.url as NSURL) }
       .contextMenu {
+        ShelfActions(item: item, session: session)
         Button("Quick Look") { session.store.preview(item.url) }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
         Button("AirDrop") { session.store.share([item.url]) }
@@ -95,13 +96,15 @@ struct ShelfView: View {
       line("Shelf", 15, .semibold).at(43, 20)
       line("\(files.count) item" + (files.count == 1 ? "" : "s"), 12, .regular, .ash).left(
         72, 20, 60)
+      tool("Download HTTPS link", "arrow.down.circle", 14, .sky) { session.downloadLink() }
+        .disabled(session.store.jobs.current != nil).at(314, 174)
       tool("Open floating basket", "rectangle.on.rectangle", 13) { session.toggleBasket?() }.at(
-        331, 20)
+        339, 20)
       tool("Pin selection", selection?.pinned == true ? "pin.fill" : "pin", 13) {
         if let i = files.firstIndex(where: { $0.id == session.selectedFile }) {
           session.store.data.shelf[i].pinned.toggle()
         }
-      }.disabled(selection == nil).at(366, 20)
+      }.disabled(selection == nil).at(370, 20)
       Button("Clear") { session.store.data.shelf.removeAll { !$0.pinned } }.font(
         .system(size: 13, weight: .medium)
       ).foregroundStyle(Color.sky).help("Clear unpinned items").at(414, 20)
@@ -129,7 +132,7 @@ struct ShelfView: View {
         }
       }.frame(width: 418, height: 110).at(230, 99)
       glyph("hand.draw", 13, .ash).at(36, 174)
-      line("Drag out to use", 12, .medium, .ash).left(54, 174, 130)
+      TransferStatus(jobs: session.store.jobs).left(54, 174, 237)
       Button {
         session.store.share(selection.map { [$0.url] } ?? files.map(\.url))
       } label: {

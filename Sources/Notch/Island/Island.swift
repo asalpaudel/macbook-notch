@@ -85,6 +85,7 @@ struct Outline: Shape {
   }
 }
 struct Island: View {
+  @AppStorage("tabOrder") var order = ""
   let session: Session
   @Environment(\.accessibilityReduceMotion) var reduced
   var body: some View {
@@ -115,6 +116,7 @@ struct Island: View {
   }
   @ViewBuilder var content: some View {
     switch session.surface {
+    case .call: if let call = session.store.call { CallControls(call: call) }
     case .compact: Compact(session: session)
     case .hud(let h): SystemHUD(h: h)
     case .alert: if let n = session.store.notice { AlertView(session: session, n: n) }
@@ -130,7 +132,7 @@ struct Island: View {
         case .today: TodayView(session: session)
         }
         HStack(spacing: 2) {
-          ForEach(Tab.allCases, id: \.self) { item in
+          ForEach(Tab.ordered(order), id: \.self) { item in
             Button {
               session.open(item)
             } label: {

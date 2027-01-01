@@ -48,3 +48,15 @@ struct HoverState {
     return .none
   }
 }
+
+struct SwipeGesture {
+  private var distance: CGFloat = 0
+  private var triggered = false
+  mutating func consume(_ delta: CGFloat, natural: Bool) -> Bool? {
+    guard !triggered else { return nil }
+    distance += delta
+    guard abs(distance) > 45 else { return nil }
+    triggered = true
+    return natural ? distance < 0 : distance > 0
+  }
+}

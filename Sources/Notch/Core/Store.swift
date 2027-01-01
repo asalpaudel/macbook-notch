@@ -6,6 +6,10 @@ import Observation
   var data = Library() { didSet { saveSoon() } }
   var saveError = false
   var dirty = false
+  let developer = DeveloperActivity()
+  var airPods: String?
+  var call: IncomingCall?
+  let jobs = Transfers()
   let player = Player()
   let history: ClipboardHistory
   let agenda = Agenda()

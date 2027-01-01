@@ -42,16 +42,23 @@ final class BannerMonitor {
   func check(_ store: Store) {
     let prefs = UserDefaults.standard
     let allowed = Set(Messenger.allCases.filter { prefs.bool(forKey: "banner." + $0.rawValue) })
-    guard !allowed.isEmpty, !busy, AXIsProcessTrusted(),
+    let calls = prefs.bool(forKey: "calls")
+    if !calls || !AXIsProcessTrusted() { store.call = nil }
+    guard !busy else { return }
+    guard !allowed.isEmpty || calls, AXIsProcessTrusted(),
       let process = NSRunningApplication.runningApplications(
         withBundleIdentifier: "com.apple.notificationcenterui"
       ).first
-    else { return }
+    else {
+      store.call = nil
+      return
+    }
     busy = true
     worker.async {
       let app = AXUIElementCreateApplication(process.processIdentifier)
       AXUIElementSetMessagingTimeout(app, 0.15)
       let windows = Self.read(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+      var call: IncomingCall?
       var results = Set<Banner>()
       for win in windows.prefix(6) {
         guard let attr = Self.read(win, kAXSizeAttribute), CFGetTypeID(attr) == AXValueGetTypeID()
@@ -59,13 +66,16 @@ final class BannerMonitor {
         var size = CGSize.zero
         guard AXValueGetValue(attr as! AXValue, .cgSize, &size), size.width < 520, size.height < 300
         else { continue }
+        if calls, call == nil { call = IncomingCall.find(win) }
         var flat = [String]()
         Self.labels(win, depth: 0, into: &flat)
         if let b = Banner.parse(flat, allowed: allowed) { results.insert(b) }
       }
       let found = results
+      let incoming = call
       DispatchQueue.main.async {
         self.busy = false
+        if prefs.bool(forKey: "calls") { store.call = incoming }
         defer { self.visible = found }
         guard let next = found.subtracting(self.visible).first,
           prefs.bool(forKey: "banner." + next.app.rawValue)
@@ -77,7 +87,7 @@ final class BannerMonitor {
       }
     }
   }
-  private static func read(_ el: AXUIElement, _ key: String) -> CFTypeRef? {
+  static func read(_ el: AXUIElement, _ key: String) -> CFTypeRef? {
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(el, key as CFString, &value) == .success else { return nil }
     return value

@@ -22,8 +22,10 @@ struct Note: Codable, Identifiable {
   var body = ""
   var pinned = false
   var date = Date()
+  var sealed: Data?
   var name: String {
-    title.isEmpty
+    if sealed != nil { return "Locked note" }
+    return title.isEmpty
       ? String(body.prefix(44)).components(separatedBy: "\n")[0].nonempty ?? "Untitled" : title
   }
 }
@@ -80,7 +82,6 @@ struct Notice: Identifiable {
 enum HUD: Hashable {
   case charge(Int, Bool)
   case output(String)
-  case volume(Int)
 }
 struct Meeting {
   var title: String

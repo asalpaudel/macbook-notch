@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Surface: Hashable {
-  case compact
+  case compact, call
   case tab(Tab)
   case drop, timer, alert
   case hud(HUD)
@@ -10,11 +10,16 @@ enum Surface: Hashable {
   let store: Store
   var tab: Tab = .music
   var opened = false
+  var compact = UserDefaults.standard.bool(forKey: "compact")
+  var tabs: [Tab] { Tab.ordered(UserDefaults.standard.string(forKey: "tabOrder") ?? "") }
+  var musicExtra: MusicExtra?
   var dropping = false
   var air = false
   var focus = false
   var dropCount = 1
-  var noteID: UUID?
+  let stickies = Stickies()
+  let vault = NoteVault()
+  var noteID: UUID? { didSet { if oldValue != noteID { vault.clear() } } }
   var selectedFile: UUID?
   var large = false
   var held = false
@@ -29,6 +34,7 @@ enum Surface: Hashable {
   var surface: Surface {
     if dropping { return .drop }
     if opened { return focus && store.activeTimer ? .timer : .tab(tab) }
+    if store.call != nil { return .call }
     if store.notice != nil { return .alert }
     if let h = store.hud { return .hud(h) }
     return .compact
@@ -39,18 +45,24 @@ enum Surface: Hashable {
     var w: CGFloat = 460
     var h: CGFloat = 253
     switch surface {
+    case .call:
+      w = 365
+      h = 89
     case .compact:
-      if store.activeTimer {
+      if store.jobs.current != nil || store.developer.active != nil {
+        w = 310
+        h = 36
+      } else if store.activeTimer {
         w = 332
         h = 35
       } else if store.player.track?.playing == true {
-        w = 256
+        w = compact ? 234 : 256
         h = 35
       } else {
         w = 184
         h = 33
       }
-    case .tab(.music): h = store.player.track == nil ? 182 : 231
+    case .tab(.music): h = store.player.track == nil ? 182 : (musicExtra == nil ? 231 : 342)
     case .tab(.shelf): h = 230
     case .tab(.notes): h = large && noteID != nil ? 395 : 253
     case .tab: break
@@ -61,9 +73,6 @@ enum Surface: Hashable {
     case .alert:
       w = 400
       h = privateAlert ? 96 : 136
-    case .hud(.volume):
-      w = 312
-      h = 64
     case .hud(.output):
       w = 360
       h = 76
@@ -75,6 +84,7 @@ enum Surface: Hashable {
   }
   func open(_ which: Tab? = nil) {
     if let which {
+      if which != .notes { vault.clear() }
       tab = which
       editing = false
     }
@@ -82,6 +92,7 @@ enum Surface: Hashable {
     focus = false
   }
   func close() {
+    vault.clear()
     opened = false
     focus = false
     editing = false
@@ -99,8 +110,8 @@ enum Surface: Hashable {
     takeFocus?()
   }
   func adjacent(_ direction: Int) {
-    guard let index = Tab.allCases.firstIndex(of: tab) else { return }
-    let all = Tab.allCases
+    guard let index = tabs.firstIndex(of: tab) else { return }
+    let all = tabs
     open(all[(index + direction + all.count) % all.count])
   }
   func action(_ n: Notice) {

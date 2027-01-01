@@ -31,7 +31,13 @@ struct AlertView: View {
           width: 26, height: 26
         ).at(32, 17)
       } else {
-        glyph("bell.fill", 15, .leaf).at(30, 17)
+        if n.sender == "Build" {
+          let ok = n.title == "Build succeeded"
+          glyph(ok ? "checkmark.circle.fill" : "xmark.circle.fill", 18, ok ? .leaf : .red)
+            .symbolEffect(.bounce, value: n.id).at(30, 17)
+        } else {
+          glyph("bell.fill", 15, .leaf).at(30, 17)
+        }
       }
       line(n.sender, 11, .medium, .ash).left(46, 17, 60)
       line("now", 11, .medium, .ash).at(337, 17)
@@ -71,10 +77,6 @@ struct SystemHUD: View {
         glyph("airpodspro", 17).at(30, 19)
         line(name, 15, .semibold).left(22, 49, 214)
         line("Connected", 13, .medium, .ash).at(296, 49)
-      case .volume(let level):
-        glyph("speaker.wave.2.fill", 14).at(25, 18)
-        line("\(level)%", 12, .medium).at(271, 18)
-        Meter(value: Double(level) / 100).frame(width: 266, height: 18).at(156, 43)
       }
     }
   }

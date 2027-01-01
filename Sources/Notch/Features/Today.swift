@@ -1,3 +1,4 @@
+import EventKit
 import SwiftUI
 
 struct TodayView: View {
@@ -8,7 +9,15 @@ struct TodayView: View {
   @FocusState var focused: Bool
   func add() {
     if !task.trimmingCharacters(in: .whitespaces).isEmpty {
-      session.store.data.tasks.insert(Todo(text: task), at: 0)
+      if session.store.agenda.usesReminders {
+        do { try session.store.agenda.saveReminder(task) } catch {
+          session.store.show(
+            .init(title: "Reminders", text: error.localizedDescription, tab: .today))
+          return
+        }
+      } else {
+        session.store.data.tasks.insert(Todo(text: task), at: 0)
+      }
     }
     task = ""
     adding = false
@@ -19,6 +28,17 @@ struct TodayView: View {
     ZStack {
       line(Date.now.formatted(.dateTime.weekday(.abbreviated).month().day()), 14, .semibold).left(
         25, 19, 110)
+      tool("Developer activity", "terminal", 13, .ash) {
+        (NSApp.delegate as? AppDelegate)?.showDeveloper()
+      }.at(348, 19)
+      tool(
+        store.agenda.usesReminders ? "Show local tasks" : "Show Apple Reminders",
+        "list.bullet.circle", 16, store.agenda.usesReminders ? .sky : .ash
+      ) {
+        store.agenda.usesReminders.toggle()
+        UserDefaults.standard.set(store.agenda.usesReminders, forKey: "reminders")
+        store.agenda.refreshReminders(request: true)
+      }.disabled(adding).at(387, 19)
       tool("New task", adding ? "checkmark" : "plus", 14, .sky) {
         if adding {
           add()
@@ -52,8 +72,31 @@ struct TodayView: View {
         }.at(230, 73)
       }
       if adding {
-        TextField("New task", text: $task).focused($focused).textFieldStyle(.plain).onSubmit(add)
+        TextField(store.agenda.usesReminders ? "New Apple reminder" : "New task", text: $task)
+          .focused($focused).textFieldStyle(.plain).onSubmit(add)
           .left(28, 129, 400)
+      } else if store.agenda.usesReminders {
+        if store.agenda.reminders.isEmpty {
+          line(store.agenda.reminderMessage, 13, .regular, .sky).left(28, 129, 387)
+        } else {
+          ScrollView {
+            LazyVStack(spacing: 0) {
+              ForEach(store.agenda.reminders, id: \.calendarItemIdentifier) { item in
+                HStack {
+                  tool("Complete reminder", "circle", 15, .sky) {
+                    do { try store.agenda.saveReminder("", completing: item) } catch {
+                      store.show(
+                        .init(title: "Reminders", text: error.localizedDescription, tab: .today))
+                    }
+                  }.disabled(!item.calendar.allowsContentModifications)
+                  line(item.title ?? "Reminder", 14)
+                  Spacer()
+                  line(item.calendar.title, 11, .medium, .ash)
+                }.frame(height: 35)
+              }
+            }
+          }.frame(width: 418, height: 35).at(230, 129)
+        }
       } else if store.data.tasks.isEmpty {
         Button {
           adding = true
@@ -98,7 +141,10 @@ struct TodayView: View {
         }
         .frame(width: 404, height: 32)
       }.at(228, 177)
-    }.onAppear { store.agenda.refreshCalendar() }
+    }.onAppear {
+      store.agenda.refreshCalendar()
+      store.agenda.refreshReminders()
+    }
   }
 }
 struct FocusView: View {

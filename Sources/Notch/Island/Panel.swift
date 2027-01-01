@@ -86,7 +86,16 @@ final class PanelController {
   var lastX: CGFloat = 0, lastMove: TimeInterval = 0, direction: CGFloat = 0
   var flips = 0
   var monitors: [Any] = []
-  var swipe: CGFloat = 0
+  var swipe = SwipeGesture()
+  var suppressed = false
+  func checkFullscreen() {
+    let hide =
+      UserDefaults.standard.bool(forKey: "fullScreen") && !session.opened
+      && Fullscreen.active(on: geom.screen)
+    guard hide != suppressed else { return }
+    suppressed = hide
+    if hide { panel.orderOut(nil) } else if active && !locked { panel.orderFrontRegardless() }
+  }
   var trackingMenu = false
   init(_ screen: NSScreen, store: Store) {
     geom = Geometry(screen.frame, cameraWidth: 0, top: 0)
@@ -143,7 +152,7 @@ final class PanelController {
     session.scale = geom.scale
     panel.setFrame(geom.rect(CGSize(width: 510, height: 480)), display: true)
     panel.ignoresMouseEvents = true
-    if active && !locked { panel.orderFrontRegardless() }
+    if active && !locked && !suppressed { panel.orderFrontRegardless() }
   }
   func toggleBasket() {
     if basket.isVisible {
@@ -191,7 +200,7 @@ final class PanelController {
     if event.type == .mouseMoved || event.type == .leftMouseDragged { sample() }
   }
   func sample() {
-    guard active, !locked else { return }
+    guard active, !locked, !suppressed else { return }
     let point = NSEvent.mouseLocation
     let bounds = geom.rect(session.size)
     let inside =
@@ -206,7 +215,7 @@ final class PanelController {
     if !pressed && session.dropping { session.dropping = false }
     if session.dropping || session.inDialog || pressed || trackingMenu { return }
     if !session.opened
-      && (session.store.notice != nil || session.store.hud != nil
+      && (session.store.call != nil || session.store.notice != nil || session.store.hud != nil
         || UserDefaults.standard.bool(forKey: "clickOnly"))
     {
       hover.since = nil
@@ -219,7 +228,9 @@ final class PanelController {
       keep: session.editing || session.held || NSApp.modalWindow != nil)
     {
     case .open:
-      if session.store.activeTimer {
+      if session.store.jobs.current != nil {
+        session.open(.shelf)
+      } else if session.store.activeTimer {
         session.open(.today)
         session.focus = true
       } else {
@@ -240,7 +251,7 @@ final class PanelController {
         return true
       }
       if let i = Int(ch), (1...5).contains(i) {
-        session.open(Tab.allCases[i - 1])
+        session.open(session.tabs[i - 1])
         return true
       }
       let actions = [
@@ -260,16 +271,27 @@ final class PanelController {
     return false
   }
   func scroll(_ e: NSEvent) -> Bool {
-    guard e.hasPreciseScrollingDeltas, e.momentumPhase.isEmpty, !session.editing,
-      UserDefaults.standard.bool(forKey: "swipe")
+    guard e.hasPreciseScrollingDeltas, e.momentumPhase.isEmpty, !session.editing, !e.phase.isEmpty
     else { return false }
-    if e.phase == .began { swipe = 0 }
-    guard abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY), session.tab != .shelf || !session.opened
+    if e.phase.contains(.began) { swipe = SwipeGesture() }
+    let y = (panel.frame.height - e.locationInWindow.y) / session.scale
+    let bar = session.opened && y >= session.size.height - (session.banner ? 90 : 45)
+    let music = session.surface == .tab(.music) || session.surface == .compact
+    let tracks =
+      music && !bar && session.store.player.track != nil
+      && UserDefaults.standard.bool(forKey: "trackSwipe")
+    guard abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY),
+      tracks
+        || (UserDefaults.standard.bool(forKey: "swipe")
+          && (session.tab != .shelf || bar || !session.opened))
     else { return false }
-    swipe += e.scrollingDeltaX
-    if abs(swipe) > 45 && swipe.isFinite {
-      session.adjacent(swipe < 0 ? 1 : -1)
-      swipe = .infinity
+    if let forward = swipe.consume(e.scrollingDeltaX, natural: e.isDirectionInvertedFromDevice) {
+      if tracks {
+        session.store.player.refresh(forward ? .next : .previous)
+      } else {
+        session.adjacent(forward ? 1 : -1)
+      }
+
     }
     return true
   }

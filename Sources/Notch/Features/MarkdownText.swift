@@ -63,9 +63,27 @@ final class MarkdownText: NSTextView {
         .foregroundColor, value: checked ? NSColor.systemYellow : NSColor.lightGray,
         range: NSRange(location: match.range.location, length: 1))
     }
+    for block in Self.code.matches(in: string, range: range) {
+      storage.addAttributes(
+        [
+          .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .medium),
+          .foregroundColor: NSColor.systemTeal,
+        ], range: block.range)
+      for token in Self.tokens.matches(in: string, range: block.range) {
+        let color: NSColor =
+          token.range(at: 1).location != NSNotFound
+          ? .systemGreen : token.range(at: 2).location != NSNotFound ? .systemOrange : .systemPink
+        storage.addAttribute(.foregroundColor, value: color, range: token.range)
+      }
+    }
     storage.endEditing()
     typingAttributes = attributes
   }
+  static let code = try! NSRegularExpression(pattern: #"(?s)\x60{3}.*?\x60{3}|\x60[^\x60\n]+\x60"#)
+  static let tokens = try! NSRegularExpression(
+    pattern:
+      #"(//[^\n]*|#[^\n]*)|("[^"\n]*"|'[^'\n]*'|\b\d+\b)|\b(let|var|def|func|class|import|return|const|function|if|else|for|while|in|struct|enum|async|await|true|false|nil|null)\b"#
+  )
   static let rows = try! NSRegularExpression(pattern: "(?m)^[○●].*")
 }
 struct BodyEditor: NSViewRepresentable {
@@ -95,6 +113,10 @@ struct BodyEditor: NSViewRepresentable {
     return scroll
   }
   func updateNSView(_ view: NSScrollView, context: Context) {
+    if editor.string != text {
+      editor.string = text
+      editor.style()
+    }
     editor.began = { session.editing = true }
     editor.changed = { value in
       text = value

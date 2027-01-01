@@ -1,3 +1,5 @@
+import EventKit
+import ServiceManagement
 import SwiftUI
 
 @main struct Launch {
@@ -13,16 +15,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var panel: PanelController!
   var status: NSStatusItem!
   var events: SystemEvents!
+  var developer: NSWindow?
   var settings: NSWindow?
   var shortcut: QuickNoteShortcut!
+  var screenshots: Screenshots!
   let banners = BannerMonitor()
+  var screenshotsActive = false
   var count = 0
   var lastMeeting: Date?
   let prefs = UserDefaults.standard
   var store: Store { panel.session.store }
   func applicationDidFinishLaunching(_ notification: Notification) {
     prefs.register(defaults: [
-      "hover": 0.2, "minutes": 25, "alerts": true, "system": true, "swipe": true, "shake": true,
+      "hover": 0.2, "minutes": 25, "alerts": true, "system": true, "trackSwipe": true,
+      "swipe": true, "shake": true,
     ])
     guard let screen = screen() else {
       NSApp.terminate(nil)
@@ -30,6 +36,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     panel = PanelController(screen, store: Store())
     events = SystemEvents(store)
+    screenshots = Screenshots(store)
+    screenshotsActive = prefs.bool(forKey: "screenshots")
+    screenshots.enable(screenshotsActive)
+    if CommandLine.arguments.contains("--enable-login") {
+      let error = LoginItem.change(true)
+      print(error ?? "Launch at login enabled: \(SMAppService.mainApp.status == .enabled)")
+      fflush(stdout)
+    }
     shortcut = QuickNoteShortcut { [weak self] in self?.note() }
     panel.session.hideMessage = prefs.bool(forKey: "private")
     store.onTimerEnd = { [weak self] in self?.panel.session.focus = false }
@@ -43,6 +57,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     status.menu = menu
     store.player.refresh()
     store.agenda.refreshCalendar()
+    store.agenda.refreshReminders()
+    NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main)
+    { [weak self] _ in
+      self?.store.agenda.refreshCalendar()
+      self?.store.agenda.refreshReminders()
+    }
     NotificationCenter.default.addObserver(
       self, selector: #selector(reposition),
       name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -58,10 +78,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     count += 1
     store.tick()
     events.sample()
+    store.player.spectrum.update(
+      prefs.bool(forKey: "spectrum") && store.player.track?.playing == true && panel.active
+        && !panel.suppressed)
+    if count % 2 == 1 {
+      panel.checkFullscreen()
+      store.developer.check(store)
+    }
+    if screenshotsActive != prefs.bool(forKey: "screenshots") {
+      screenshotsActive = prefs.bool(forKey: "screenshots")
+      screenshots.enable(screenshotsActive)
+    }
     if panel.active { banners.check(store) }
     if count % 7 == 1 { store.player.refresh() }
     if count % 60 == 1 {
       store.agenda.refreshCalendar()
+      store.agenda.refreshReminders()
       let hours = prefs.integer(forKey: "cleanup")
       if hours > 0 && !store.data.shelf.isEmpty { store.data.prune(Date(), hours: hours) }
       if let m = store.agenda.meeting, lastMeeting != m.start,
@@ -86,7 +118,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   @objc func reposition() { if let screen = screen() { panel.position(screen) } }
   @objc func lock() {
+    store.player.spectrum.update(false)
     panel.locked = true
+    store.call = nil
     store.notice = nil
     panel.session.close()
     panel.panel.orderOut(nil)
@@ -96,7 +130,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     panel.locked = false
     reposition()
   }
-  func applicationWillTerminate(_ notification: Notification) { panel?.session.store.flush() }
+  func applicationWillTerminate(_ notification: Notification) {
+    panel?.session.store.player.spectrum.update(false)
+    panel?.session.store.flush()
+  }
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
     func add(_ title: String, _ action: Selector, _ key: String = "") {
@@ -106,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     add("Open MacBook Notch", #selector(open))
     add("Quick note", #selector(note), "n")
     add("Floating basket", #selector(basket))
+    add("Developer activity…", #selector(showDeveloper))
     add("Preview notification", #selector(preview))
     menu.addItem(.separator())
     add(panel.active ? "Hide notch" : "Show notch", #selector(toggle))
@@ -141,6 +179,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       .init(
         title: "Mia Lee", text: "Can you send the slides before 10?", tab: .notes,
         sender: "Messages", isSample: true))
+  }
+  @objc func showDeveloper() {
+    if developer == nil {
+      let window = NSWindow(
+        contentViewController: NSHostingController(
+          rootView: DeveloperView(activity: store.developer)))
+      window.title = "Developer activity"
+      window.isReleasedWhenClosed = false
+      window.styleMask.remove(.resizable)
+      window.center()
+      developer = window
+    }
+    NSApp.activate(ignoringOtherApps: true)
+    developer?.makeKeyAndOrderFront(nil)
   }
   @objc func configure() {
     if settings == nil {

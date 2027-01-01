@@ -4,9 +4,22 @@ struct NotesView: View {
   let session: Session
   @State private var query = ""
   var body: some View {
-    @Bindable var store = session.store
+    let store = session.store
     if let i = store.data.notes.firstIndex(where: { $0.id == session.noteID }) {
-      NoteEditor(session: session, note: $store.data.notes[i]).id(store.data.notes[i].id)
+      let current = store.data.notes[i]
+      if current.sealed == nil {
+        NoteEditor(session: session, note: store.editableNote(current.id)).id(current.id)
+      } else if let unlocked = session.vault.unlocked, unlocked.id == current.id {
+        NoteEditor(session: session, note: session.vault.binding(unlocked, store: store)).id(
+          current.id)
+      } else {
+        ZStack {
+          chip("Unlock with Touch ID", 180, .sun) {
+            session.vault.authenticate(current, session: session)
+          }.at(230, 108)
+          tool("Back", "chevron.left", 15, .sun) { session.noteID = nil }.at(34, 19)
+        }
+      }
     } else {
       let notes = store.data.notes.filter {
         query.isEmpty || ($0.title + " " + $0.body).localizedCaseInsensitiveContains(query)
@@ -14,6 +27,9 @@ struct NotesView: View {
       .sorted { $0.pinned != $1.pinned ? $0.pinned : $0.date > $1.date }
       ZStack {
         line("Notes", 15, .semibold).left(24, 19, 100)
+        tool("Import selected Apple Note", "square.and.arrow.down", 15, .sun) {
+          session.connectNotes()
+        }.at(385, 19)
         tool("New note", "square.and.pencil", 15, .sun) { session.newNote() }.at(425, 19)
         SearchBar(text: $query, hint: "Search notes").at(230, 57)
         if notes.isEmpty { chip("New note", 120, .sun) { session.newNote() }.at(230, 133) }
@@ -24,8 +40,11 @@ struct NotesView: View {
                 session.noteID = note.id
               } label: {
                 HStack(spacing: 12) {
-                  glyph(note.pinned ? "pin.fill" : "note.text", 14, note.pinned ? .sun : .ash)
-                    .frame(width: 22)
+                  glyph(
+                    note.sealed != nil ? "lock.fill" : note.pinned ? "pin.fill" : "note.text", 14,
+                    note.pinned ? .sun : .ash
+                  )
+                  .frame(width: 22)
                   line(note.name, 14, .medium)
                   Spacer()
                   line(
@@ -35,13 +54,16 @@ struct NotesView: View {
                 }.padding(.horizontal, 11).frame(height: 36).background(
                   note.pinned ? Color(0x302817) : .clear, in: RoundedRectangle(cornerRadius: 10))
               }.contextMenu {
-                Button(note.pinned ? "Unpin" : "Pin") {
-                  if let i = store.data.notes.firstIndex(where: { $0.id == note.id }) {
-                    store.data.notes[i].pinned.toggle()
+                if note.sealed == nil {
+                  Button("Float as sticky note") { session.stickies.show(note, store: store) }
+                  Button(note.pinned ? "Unpin" : "Pin") {
+                    if let i = store.data.notes.firstIndex(where: { $0.id == note.id }) {
+                      store.data.notes[i].pinned.toggle()
+                    }
                   }
-                }
-                Button("Copy Markdown") {
-                  store.history.copy(Clip(text: "# " + note.name + "\n" + note.body))
+                  Button("Copy Markdown") {
+                    store.history.copy(Clip(text: "# " + note.name + "\n" + note.body))
+                  }
                 }
                 Button("Delete…", role: .destructive) {
                   session.inDialog = true
@@ -51,15 +73,28 @@ struct NotesView: View {
                   a.addButton(withTitle: "Cancel")
                   a.addButton(withTitle: "Delete")
                   if a.runModal() == .alertSecondButtonReturn {
+                    session.stickies.dismiss(note.id)
                     store.data.notes.removeAll { $0.id == note.id }
                   }
-                }
+                }.disabled(note.sealed != nil)
               }
             }
           }
         }.frame(width: 418, height: 119).allowsHitTesting(!notes.isEmpty).at(230, 138)
       }
     }
+  }
+}
+extension Store {
+  func editableNote(_ id: UUID) -> Binding<Note> {
+    Binding(
+      get: { self.data.notes.first { $0.id == id && $0.sealed == nil } ?? Note(id: id) },
+      set: { value in
+        guard value.id == id, value.sealed == nil,
+          let index = self.data.notes.firstIndex(where: { $0.id == id && $0.sealed == nil })
+        else { return }
+        self.data.notes[index] = value
+      })
   }
 }
 struct NoteEditor: View {
@@ -114,6 +149,24 @@ struct NoteEditor: View {
       tool("Code", "chevron.left.forwardslash.chevron.right", 14, .sun) {
         editor.wrap(String(UnicodeScalar(96)))
       }.at(163, 184 + extra)
+      if session.vault.unlocked == nil {
+        tool("Float as sticky note", "macwindow.on.rectangle", 14, .sun) {
+          session.stickies.show(note, store: session.store)
+        }.at(241, 184 + extra)
+        tool("Save copy in Apple Notes", "square.and.arrow.up", 14, .sun) {
+          session.connectNotes(export: note)
+        }.at(283, 184 + extra)
+        tool("Protect with Touch ID", "lock", 14, .sun) {
+          session.vault.authenticate(note, session: session)
+        }.at(325, 184 + extra)
+      } else {
+        Menu {
+          Button("Lock now") { back() }
+          Button("Remove protection") { session.vault.removeProtection(session.store) }
+        } label: {
+          Label("Protected", systemImage: "lock.fill")
+        }.menuStyle(.borderlessButton).fixedSize().at(302, 184 + extra)
+      }
       tool("Resize", "arrow.up.left.and.arrow.down.right", 14) { session.large.toggle() }.at(
         423, 184 + extra)
     }.tint(.sun).onAppear {

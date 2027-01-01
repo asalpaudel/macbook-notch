@@ -32,6 +32,13 @@ struct VisualTests {
       title: "Amber Skies", artist: "June Vale", playing: true, seconds: 92, total: 227,
       volume: 0.65, shuffle: false, art: "")
     try shot("music")
+    s.musicExtra = .lyrics
+    try shot("lyrics")
+    s.musicExtra = nil
+    s.close()
+    s.compact = true
+    try shot("compact")
+    s.compact = false
     s.open(.shelf)
     try shot("shelf")
     s.open(.notes)

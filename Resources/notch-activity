@@ -1,0 +1,31 @@
+#!/bin/bash
+set -u
+umask 077
+kind="${1:-}"
+case "$kind" in
+  codex|claude|build) shift ;;
+  *) echo "Usage: notch-activity codex|claude|build start|done|fail|COMMAND [ARG ...]" >&2; exit 2 ;;
+esac
+dir="$HOME/Library/Application Support/MacBook Notch/Activity"
+signal() {
+  local tmp
+  mkdir -p "$dir" || return
+  tmp=$(mktemp "$dir/.event.XXXXXXXX") || return
+  printf '%s %s\n' "$1" "$2" > "$tmp"
+  mv -f "$tmp" "$dir/$kind"
+}
+case "${1:-}" in
+  start) signal running 0; exit ;;
+  done) signal passed 0; exit ;;
+  fail) signal failed 0; exit ;;
+  "") echo "Missing event or command" >&2; exit 2 ;;
+esac
+signal running "$$"
+"$@"
+result=$?
+if [[ "$result" == 0 ]]; then
+  signal passed "$$"
+else
+  signal failed "$$"
+fi
+exit "$result"

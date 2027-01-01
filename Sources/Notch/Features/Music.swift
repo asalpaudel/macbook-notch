@@ -2,15 +2,21 @@ import SwiftUI
 
 struct Wave: View {
   var playing: Bool
+  let player: Player
   @Environment(\.accessibilityReduceMotion) var reduced
   var body: some View {
-    TimelineView(.animation(minimumInterval: 1 / 24, paused: !playing || reduced)) { ctx in
+    TimelineView(
+      .animation(
+        minimumInterval: 1 / 24, paused: !playing || reduced || player.spectrum.levels != nil)
+    ) { ctx in
       let time = ctx.date.timeIntervalSinceReferenceDate
       HStack(spacing: 1.55) {
         ForEach(0..<6) { i in
           let level = 0.7 + 0.3 * sin(time * 7 + Double(i) * 1.65)
-          Capsule().fill(Color.peach).frame(
-            width: 2.45, height: playing ? [7, 14, 19, 11, 16, 8][i] * level : 3)
+          let height =
+            reduced ? 10.0 : player.spectrum.levels?[i] ?? ([7.0, 14, 19, 11, 16, 8][i] * level)
+          Capsule().fill(player.tint).frame(
+            width: 2.45, height: playing ? height : 3)
         }
       }
     }.frame(width: 24, height: 20)
@@ -41,7 +47,15 @@ struct Compact: View {
   var body: some View {
     let store = session.store
     ZStack {
-      if let t = store.data.remaining(store.focusNow) {
+      if store.jobs.current != nil {
+        let fraction = store.jobs.fraction
+        ProgressView(value: fraction).progressViewStyle(.circular).controlSize(.small).tint(.sky)
+          .at(30, 18)
+        line(fraction.map { "\(Int($0*100))%" } ?? "…", 12, .semibold, .sky).at(278, 18)
+      } else if let event = store.developer.active {
+        glyph(event.kind.icon, 15, .leaf).symbolEffect(.pulse).at(30, 18)
+        line(event.kind.rawValue.capitalized, 12, .semibold, .leaf).at(278, 18)
+      } else if let t = store.data.remaining(store.focusNow) {
         if store.player.track?.playing == true {
           Art(player: store.player).frame(width: 25, height: 25).at(35, 17.5)
         } else {
@@ -49,12 +63,23 @@ struct Compact: View {
         }
         line(clock(t), 13, .semibold, .peach).monospacedDigit().at(296, 17)
       } else if store.player.track?.playing == true {
-        Art(player: store.player).frame(width: 25, height: 25).at(22, 17.5)
-        Wave(playing: true).at(234, 17)
+        Art(player: store.player).frame(width: 25, height: 25).scaleEffect(
+          session.compact ? 0.7 : 1
+        ).at(session.compact ? 15 : 22, 17.5)
+        Wave(playing: true, player: store.player).scaleEffect(session.compact ? 0.7 : 1).at(
+          session.compact ? 219 : 234, 17)
       } else {
         Color.clear
       }
     }.contentShape(Rectangle()).onTapGesture {
+      if store.jobs.current != nil {
+        session.open(.shelf)
+        return
+      }
+      if store.developer.active != nil {
+        (NSApp.delegate as? AppDelegate)?.showDeveloper()
+        return
+      }
       session.open(session.store.activeTimer ? .today : nil)
       session.focus = session.store.activeTimer
     }
@@ -93,7 +118,20 @@ struct MusicView: View {
   var body: some View {
     ZStack {
       if let t = player.track {
-        Wave(playing: t.playing).at(43, 18)
+        Wave(playing: t.playing, player: player).at(43, 18)
+        ForEach(MusicExtra.allCases, id: \.self) { extra in
+          tool(
+            extra.rawValue, extra == .lyrics ? "quote.bubble" : "list.bullet", 14,
+            session.musicExtra == extra ? player.tint : .ash
+          ) {
+            session.musicExtra = session.musicExtra == extra ? nil : extra
+          }.at(extra == .lyrics ? 86 : 383, 18)
+        }
+        if let mode = session.musicExtra {
+          MusicDetails(session: session, mode: mode, track: t).id(
+            t.key + mode.rawValue + (player.source?.rawValue ?? "")
+          ).frame(width: 410, height: 105).at(230, 230)
+        }
         Button {
           if let url = player.source?.url { NSWorkspace.shared.open(url) }
         } label: {
@@ -112,7 +150,7 @@ struct MusicView: View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
           let pos = player.position
           ZStack {
-            Meter(value: t.total > 0 ? pos / t.total : 0, color: .peach, knob: true) {
+            Meter(value: t.total > 0 ? pos / t.total : 0, color: player.tint, knob: true) {
               player.refresh(.seek($0 * t.total))
             }.frame(width: 317, height: 18).at(271.5, 99)
             line(clock(Int(pos)), 10, .medium, .ash).left(113, 113, 66)
@@ -122,7 +160,9 @@ struct MusicView: View {
           }
         }
         if player.source?.browser != true {
-          tool("Shuffle", "shuffle", 15, t.shuffle ? .peach : .ash) { player.refresh(.shuffle) }.at(
+          tool("Shuffle", "shuffle", 15, t.shuffle ? player.tint : .ash) {
+            player.refresh(.shuffle)
+          }.at(
             45, 151)
         }
         tool("Previous", "backward.fill", 21, .white) { player.refresh(.previous) }.at(140, 151)
@@ -153,10 +193,11 @@ struct MusicView: View {
         }
       }
       Menu {
+        Button((player.automatic ? "✓ " : "") + "Automatic") { player.detect() }
         ForEach(Source.allCases, id: \.self) { src in
           if src.url != nil {
             Button(
-              (src == player.source ? "✓ " : "") + src.rawValue
+              (!player.automatic && src == player.source ? "✓ " : "") + src.rawValue
                 + (src.browser ? " · active tab" : "")
             ) { player.select(src) }
           }

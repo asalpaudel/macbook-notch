@@ -11,6 +11,8 @@
 <key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSAppleEventsUsageDescription</key><string>Show and control playback in the music player you choose.</string>
+<key>NSAppleEventsUsageDescription</key><string>Read and control playback, or transfer selected notes to and from Apple Notes.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>Show your next meeting and its join link in Today.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Animate the music waveform from system audio. Audio is never saved.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>Show, create and complete Apple Reminders in Today.</string>
 </dict></plist>
