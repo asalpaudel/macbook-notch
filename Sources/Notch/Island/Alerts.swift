@@ -1,0 +1,81 @@
+import SwiftUI
+
+struct AlertStrip: View {
+  var session: Session
+  let n: Notice
+  var body: some View {
+    HStack {
+      glyph("message.fill", 15, .leaf)
+      Button {
+        session.action(n)
+      } label: {
+        HStack {
+          line(session.privateAlert ? "New notification" : n.title, 13, .semibold)
+          if !session.privateAlert { line(n.text, 12, .regular, .ash) }
+          Spacer()
+        }
+      }
+      tool("Dismiss", "xmark", 11) { session.store.notice = nil }
+    }.padding(.horizontal, 10).frame(maxHeight: .infinity).background(
+      Color.tile, in: RoundedRectangle(cornerRadius: 16))
+  }
+}
+struct AlertView: View {
+  let session: Session, n: Notice
+  var body: some View {
+    ZStack {
+      if let app = n.messenger ?? (n.isSample ? .messages : nil),
+        let link = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.identifier)
+      {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: link.path)).resizable().frame(
+          width: 26, height: 26
+        ).at(32, 17)
+      } else {
+        glyph("bell.fill", 15, .leaf).at(30, 17)
+      }
+      line(n.sender, 11, .medium, .ash).left(46, 17, 60)
+      line("now", 11, .medium, .ash).at(337, 17)
+      tool("Dismiss", "xmark.circle.fill", 15) { session.store.notice = nil }.at(373, 17)
+      if session.privateAlert {
+        glyph("lock.fill", 17, .ash).at(36, 60)
+        line("New notification", 15, .semibold).left(60, 60, 210)
+        chip("Reveal", 78, .sky) { session.store.revealed = true }.at(335, 60)
+      } else {
+        ZStack {
+          Circle().fill(Color(0x6255ba))
+          line(
+            n.title.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }
+              .joined().uppercased(), 15, .semibold)
+        }.frame(width: 42, height: 42).at(43, 64)
+        line(n.title, 15, .semibold).left(78, 52, 300)
+        line(n.text, 14).left(78, 74, 300)
+        chip("Open " + (n.isSample || n.messenger != nil ? n.sender : n.tab.rawValue), 148, .sky) {
+          session.action(n)
+        }.at(152, 108)
+        chip("Dismiss", 145, .white) { session.store.notice = nil }.at(305, 108)
+      }
+    }
+  }
+}
+struct SystemHUD: View {
+  var h: HUD
+  var body: some View {
+    ZStack {
+      switch h {
+      case .charge(let level, let plugged):
+        glyph("bolt.fill", 14, .leaf).at(20, 19)
+        line(plugged ? "Charging" : "On battery", 12, .semibold, .leaf).left(34, 19, 62)
+        line("\(level)%", 13, .semibold, .leaf).at(303, 19)
+        glyph("battery.75percent", 17, .leaf).at(344, 19)
+      case .output(let name):
+        glyph("airpodspro", 17).at(30, 19)
+        line(name, 15, .semibold).left(22, 49, 214)
+        line("Connected", 13, .medium, .ash).at(296, 49)
+      case .volume(let level):
+        glyph("speaker.wave.2.fill", 14).at(25, 18)
+        line("\(level)%", 12, .medium).at(271, 18)
+        Meter(value: Double(level) / 100).frame(width: 266, height: 18).at(156, 43)
+      }
+    }
+  }
+}
