@@ -22,7 +22,16 @@ struct SettingsView: View {
   @AppStorage("trackSwipe") var trackSwipe = true
   @AppStorage("screenshots") var screenshots = false
 
-  @State private var page: PreferencePage = .general
+  @State private var page: PreferencePage
+  init(
+    session: Session, reposition: @escaping () -> Void, refreshShortcut: @escaping () -> Void,
+    page: PreferencePage = .general
+  ) {
+    self.session = session
+    self.reposition = reposition
+    self.refreshShortcut = refreshShortcut
+    _page = State(initialValue: page)
+  }
   var body: some View {
     HStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 5) {
@@ -56,7 +65,7 @@ struct SettingsView: View {
       Divider()
       VStack(alignment: .leading, spacing: 0) {
         Text(page.rawValue).font(.title2.bold()).padding(.horizontal, 22).padding(.vertical, 16)
-        if page == .appearance { IslandPreview(look: session.look).padding(.horizontal, 20) }
+        if page == .appearance { IslandPreview(session: session).padding(.horizontal, 20) }
         content.id(page)
       }
     }.frame(width: 754, height: 592)
@@ -81,6 +90,7 @@ struct SettingsView: View {
             of: mirrorPrivacy
           ) { _, _ in reposition() }
         }
+        ResourceView(session: session)
         LevelPreferences(keys: session.levelKeys)
         Section("Hover") {
           Toggle("Open only on click", isOn: $clickOnly)
@@ -121,7 +131,7 @@ struct SettingsView: View {
       case .calendar:
         CalendarSettings(agenda: session.store.agenda)
       case .music:
-        MusicSettings(player: session.store.player)
+        MusicSettings(player: session.store.player, session: session)
       case .alerts:
         Section("Activities") {
           Toggle("Battery and audio device indicators", isOn: $system)
@@ -146,12 +156,10 @@ struct SettingsView: View {
             BannerToggle(app: app)
           }
           if !AXIsProcessTrusted() {
-            Button("Open Accessibility settings") {
-              NSWorkspace.shared.open(
-                URL(
-                  string:
-                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
-              )
+            Button(
+              ControlPermission.broad ? "Open Privacy & Security" : "Open Accessibility settings"
+            ) {
+              ControlPermission.openSettings()
             }
           }
         }

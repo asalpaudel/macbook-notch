@@ -49,25 +49,37 @@ struct LevelPreferences: View {
         .onChange(of: enabled) { _, on in keys.configure(on) }
       if enabled {
         LabeledContent("Media keys") {
-          Text(keys.status.rawValue).foregroundStyle(.secondary)
-          if keys.status == .permission {
+          Text(
+            keys.status == .permission ? ControlPermission.name + " needed" : keys.status.rawValue
+          )
+          .foregroundStyle(.secondary)
+          if keys.status == .permission && !ControlPermission.broad {
             Button("Open Accessibility") {
               keys.requestAccess()
-              NSWorkspace.shared.open(
-                URL(
-                  string:
-                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
-              )
+              ControlPermission.openSettings()
             }
           } else if keys.status != .active {
             Button("Retry") { keys.configure(true) }
           }
         }
       }
-      Text(
-        "Uses Accessibility for volume, mute and built-in display brightness keys. macOS handles unsupported devices and shortcuts."
-      )
-      .font(.caption).foregroundStyle(.secondary)
+      if ControlPermission.broad {
+        Text(
+          "Replacing system indicators requires System & App Protection Override. This can give the app control of your Mac and access to all data and keystrokes. Leave this off to use macOS indicators."
+        )
+        .font(.caption).foregroundStyle(.secondary)
+        if enabled || AXIsProcessTrusted() {
+          Text(
+            "Turning this off stops key handling. To revoke access, remove MacBook Notch in System Settings → Privacy & Security → System & App Protection Override."
+          )
+          .font(.caption).foregroundStyle(.secondary)
+        }
+      } else {
+        Text(
+          "Uses Accessibility for volume, mute and built-in display brightness keys. macOS handles unsupported devices and shortcuts."
+        )
+        .font(.caption).foregroundStyle(.secondary)
+      }
     }
   }
 }

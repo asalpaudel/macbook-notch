@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import Vision
 
 @Observable final class ClipboardHistory {
   var clips: [Clip] = []
@@ -61,5 +62,32 @@ import Observation
       p.writeObjects([im])
     }
     pasteChange = p.changeCount
+  }
+}
+
+extension ClipboardHistory {
+  @MainActor func indexImages() async {
+    for id in clips.compactMap({ $0.image != nil && $0.recognized == nil ? $0.id : nil }) {
+      guard enabled, !Task.isCancelled else { return }
+      guard let image = clips.first(where: { $0.id == id })?.image,
+        let bitmap = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+      else { continue }
+      let text = await Self.recognize(bitmap)
+      guard enabled, !Task.isCancelled else { return }
+      if let i = clips.firstIndex(where: { $0.id == id }) { clips[i].recognized = text }
+    }
+  }
+  private static func recognize(_ bitmap: CGImage) async -> String {
+    autoreleasepool {
+      let request = VNRecognizeTextRequest()
+      request.recognitionLevel = .fast
+      request.usesLanguageCorrection = false
+      request.preferBackgroundProcessing = true
+      try? VNImageRequestHandler(cgImage: bitmap).perform([request])
+      let text =
+        request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+        ?? ""
+      return String(text.prefix(8192))
+    }
   }
 }

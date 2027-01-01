@@ -11,7 +11,23 @@ enum Surface: Hashable {
   let store: Store
   let levelKeys = LevelKeys()
   var tab: Tab = .music
-  var opened = false
+  var opened = false { didSet { if opened && !oldValue { wake?() } } }
+  @ObservationIgnored var wake: (() -> Void)?
+  var idling = false
+  var liveLyrics = UserDefaults.standard.bool(forKey: "compactLyrics") {
+    didSet { UserDefaults.standard.set(liveLyrics, forKey: "compactLyrics") }
+  }
+  var canShowLine: Bool {
+    liveLyrics && !suspended && !quiet && surface == .compact && levelKeys.reading == nil
+      && store.jobs.current == nil && !store.activeTimer && store.timers.isEmpty
+      && store.developer.active == nil && store.player.track?.playing == true
+  }
+  var showLine: Bool { canShowLine && !store.player.lyrics.isEmpty }
+  var quiet = false
+  var suspended = false
+  var rules = UserDefaults.standard.dictionary(forKey: "appRules") as? [String: String] ?? [:]
+  @ObservationIgnored var ruleChanged: (() -> Void)?
+  @ObservationIgnored var wallpaperURL: URL?
   var profileID = ""
   var look = Appearance() {
     didSet {
@@ -46,7 +62,12 @@ enum Surface: Hashable {
   var rightWidget =
     WingWidget(rawValue: UserDefaults.standard.string(forKey: "rightWing") ?? "") ?? .automatic
   { didSet { UserDefaults.standard.set(rightWidget.rawValue, forKey: "rightWing") } }
-  var toolPage: ToolPage? { didSet { if toolPage != .prompt { script = nil } } }
+  var toolPage: ToolPage? {
+    didSet {
+      if toolPage != .prompt { script = nil }
+      if toolPage != .files { dropItems = [] }
+    }
+  }
   func tools(_ page: ToolPage) {
     open()
     vault.clear()
@@ -61,7 +82,8 @@ enum Surface: Hashable {
     return musicExtra
   }
   var dropping = false
-  var air = false
+  var target = DropTarget.shelf
+  var dropItems: [URL] = []
   var focus = false
   var dropCount = 1
   let stickies = Stickies()
@@ -77,12 +99,12 @@ enum Surface: Hashable {
   var scale: CGFloat = 1
   var showsWave: Bool {
     if surface == .tab(.music) { return true }
-    return rightWidget == .automatic && surface == .compact && store.jobs.current == nil
+    return !quiet && rightWidget == .automatic && surface == .compact && store.jobs.current == nil
       && store.developer.active == nil && !store.activeTimer && store.timers.isEmpty
   }
   var inMenuBar: Bool {
     switch surface {
-    case .compact, .hud(.charge): return true
+    case .compact, .hud(.charge): return !showLine
     default: return false
     }
   }
@@ -134,6 +156,7 @@ enum Surface: Hashable {
       {
         w = max(w, 310)
       }
+      if quiet { w = 184 }
       if levelKeys.reading != nil { w = max(w, 372) }
       w = max(w, look.width)
       h = max(h, look.height)
@@ -171,6 +194,10 @@ enum Surface: Hashable {
       case .tab, .tools: h += max(0, look.height - 33)
       default: break
       }
+    }
+    if showLine {
+      w = max(356, w)
+      h += 28
     }
     return CGSize(width: w, height: h + (banner ? 45 : 0))
   }

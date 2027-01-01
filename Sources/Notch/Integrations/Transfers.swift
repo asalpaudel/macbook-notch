@@ -68,18 +68,30 @@ enum FileJob {
   @ObservationIgnored private var progress = Progress(totalUnitCount: -1)
   @ObservationIgnored private var download: URLSessionDownloadTask?
   @ObservationIgnored private var timer: Timer?
+  @ObservationIgnored private var queued = ArraySlice<FileJob>()
+  @ObservationIgnored private var destination: String?
+  func runBatch(_ jobs: [FileJob], store: Store) {
+    guard current == nil, let first = jobs.first else { return }
+    queued = jobs.dropFirst()
+    destination = store.data.currentShelf
+    run(first, store: store)
+  }
   func cancel() {
+    queued = []
+    destination = nil
     progress.cancel()
     download?.cancel()
   }
   func run(_ job: FileJob, store: Store) {
     guard current == nil else { return }
-    let shelf = store.data.currentShelf
+    let shelf = destination ?? store.data.currentShelf
     let folder = store.root.appending(path: "Shelf output")
     do {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     } catch {
       result = error.localizedDescription
+      queued = []
+      destination = nil
       return
     }
     progress = Progress(totalUnitCount: -1)
@@ -100,9 +112,17 @@ enum FileJob {
             store.data.insert([url], into: shelf)
             self.result = "Added · " + url.lastPathComponent
           }
+          if let next = self.queued.popFirst() {
+            self.run(next, store: store)
+            return
+          }
           store.show(.init(title: "Shelf", text: self.result ?? "Complete", tab: .shelf))
-        case .failure(let e): self.result = e.localizedDescription
+        case .failure(let e):
+          self.result = e.localizedDescription
+          store.show(.init(title: "Transfer stopped", text: e.localizedDescription, tab: .shelf))
         }
+        self.queued = []
+        self.destination = nil
       }
     }
     if case .download(let url) = job {

@@ -72,6 +72,7 @@ struct Clip: Identifiable {
   var text: String?
   var image: NSImage?
   var cost = 0
+  var recognized: String?
   var date = Date()
   var pinned = false
 }

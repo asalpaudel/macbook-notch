@@ -71,7 +71,7 @@ struct LevelRouter {
   }
 
   func requestAccess() {
-    guard status == .permission else { return }
+    guard status == .permission, !ControlPermission.broad else { return }
     let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
     if AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary) { configure(true) }
   }

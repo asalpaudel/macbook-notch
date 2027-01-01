@@ -85,6 +85,14 @@ struct Outline: Shape {
   }
 }
 struct Island: View {
+  @AppStorage("spotifyTimedLyrics") private var automaticLyrics = false
+  private var compactLookup: String? {
+    let player = session.store.player
+    guard session.canShowLine, let track = player.track, player.lyrics.isEmpty,
+      MusicLookup.shouldSync(enabled: automaticLyrics, source: player.source, track: track)
+    else { return nil }
+    return track.key
+  }
   @AppStorage("tabOrder") var order = ""
   let session: Session
   @Environment(\.accessibilityReduceMotion) var reduced
@@ -125,12 +133,28 @@ struct Island: View {
       }.frame(width: 510, height: 480, alignment: .top).clipShape(shape)
     }.frame(width: 510, height: 480, alignment: .top)
       .foregroundStyle(.white).tint(
-        session.look.accent == .artwork ? .sky : session.look.accent.color
+        session.look.accent == .artwork ? .sky : session.store.player.tint
       ).buttonStyle(SoftButton()).preferredColorScheme(.dark)
       .animation(motion, value: size).animation(.easeInOut(duration: 0.17), value: session.surface)
       .scaleEffect(session.scale, anchor: .top).frame(
         width: 510 * session.scale, height: 480 * session.scale, alignment: .top
       ).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+      .task(id: compactLookup) {
+        let player = session.store.player
+        guard let key = compactLookup, player.lyricAttempt != key, let track = player.track else {
+          return
+        }
+        do {
+          try await Task.sleep(for: .milliseconds(450))
+          guard !Task.isCancelled, compactLookup == key else { return }
+          let lyrics = try await MusicLookup.lyrics(track)
+          guard !Task.isCancelled, compactLookup == key else { return }
+          player.lyricAttempt = key
+          player.lyrics = lyrics
+        } catch {
+          if !Task.isCancelled && compactLookup == key { player.lyricAttempt = key }
+        }
+      }
   }
   @ViewBuilder var content: some View {
     switch session.surface {
@@ -176,7 +200,7 @@ struct Island: View {
               .background(
                 t == item
                   ? (session.look.accent == .artwork
-                    ? Color(0x2b2b2e) : session.look.accent.color.opacity(0.25)) : .clear,
+                    ? Color(0x2b2b2e) : session.store.player.tint.opacity(0.25)) : .clear,
                 in: Capsule())
             }.buttonStyle(.plain)
           }

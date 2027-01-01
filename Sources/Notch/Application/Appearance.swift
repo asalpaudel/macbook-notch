@@ -26,6 +26,7 @@ enum WaveStyle: String, CaseIterable, Codable {
 }
 enum Accent: String, CaseIterable, Codable {
   case artwork = "Artwork"
+  case wallpaper = "Wallpaper"
   case sky = "Sky"
   case mint = "Mint"
   case rose = "Rose"
@@ -34,7 +35,7 @@ enum Accent: String, CaseIterable, Codable {
   var color: Color {
     switch self {
     case .artwork: .peach
-    case .sky: .sky
+    case .sky, .wallpaper: .sky
     case .mint: .mint
     case .rose: .pink
     case .amber: .sun
@@ -87,6 +88,7 @@ struct AppearanceControls: View {
   let reposition: () -> Void
   @AppStorage("display") var display = ""
   var body: some View {
+    LayoutEditor(session: session)
     Section("Display") {
       Picker("Show notch on", selection: $display) {
         Text("Automatic").tag("")
@@ -118,43 +120,69 @@ struct AppearanceControls: View {
           Label(c.rawValue, systemImage: "circle.fill").foregroundStyle(c.color).tag(c)
         }
       }
-      Slider(value: $session.look.speed, in: 0.6...1.8, step: 0.1) {
-        Text("Speed · \(session.look.speed,specifier:"%.1f")×")
+      .onChange(of: session.look.accent) { _, _ in reposition() }
+      Picker(
+        "Motion",
+        selection: Binding(
+          get: {
+            MotionPreset.allCases.first {
+              $0.values.speed == session.look.speed && $0.values.bounce == session.look.bounce
+            }?.rawValue ?? "Custom"
+          },
+          set: { value in
+            guard let preset = MotionPreset(rawValue: value) else { return }
+            var copy = session.look
+            (copy.speed, copy.bounce) = preset.values
+            session.look = copy
+          })
+      ) {
+        ForEach(MotionPreset.allCases, id: \.self) { Text($0.rawValue).tag($0.rawValue) }
+        Text("Custom").tag("Custom").disabled(true)
       }
-      Slider(value: $session.look.bounce, in: 0...0.35, step: 0.01) {
-        Text("Bounce · \(Int(session.look.bounce*100))%")
+      DisclosureGroup("Fine-tune motion") {
+        Slider(value: $session.look.speed, in: 0.6...1.8, step: 0.1) {
+          Text("Speed · \(session.look.speed,specifier:"%.1f")×")
+        }
+        Slider(value: $session.look.bounce, in: 0...0.35, step: 0.01) {
+          Text("Bounce · \(Int(session.look.bounce*100))%")
+        }
       }
       Button("Reset this display") { session.look = Appearance() }
     }
-    WidgetPreferences(session: session)
+    AppRuleEditor(session: session)
   }
 }
 
 struct IslandPreview: View {
-  let look: Appearance
+  @Bindable var session: Session
+  var look: Appearance { session.look }
   @State private var expanded = false
   @Environment(\.accessibilityReduceMotion) var reduced
   var body: some View {
     let w = expanded ? 376 : look.playbackWidth
     let h = expanded ? 94 + look.height - 33 : 35
-    let color = look.accent.color
+    let color = session.store.player.tint
     ZStack(alignment: .top) {
       LinearGradient(
         colors: [Color(0x13192e), Color(0x33436b), color.opacity(0.55)], startPoint: .topLeading,
         endPoint: .bottomTrailing)
       Outline(w: w, h: h).fill(.black)
       HStack {
-        RoundedRectangle(cornerRadius: 6).fill(color.gradient).frame(width: 22, height: 22).overlay
-        { glyph("music.note", 12, .black) }
+        PreviewSlot(kind: $session.leftWidget, store: session.store) {
+          RoundedRectangle(cornerRadius: 6).fill(color.gradient).frame(width: 22, height: 22)
+            .overlay { glyph("music.note", 12, .black) }
+        }
         Spacer()
-        HStack(spacing: 2) {
-          ForEach(0..<6) { i in
-            Capsule().fill(color).frame(
-              width: 3,
-              height: look.wave == .dots ? 3 : look.wave == .line ? 6 : [6, 11, 18, 9, 14, 7][i])
+        PreviewSlot(kind: $session.rightWidget, store: session.store) {
+          HStack(spacing: 2) {
+            ForEach(0..<6) { i in
+              Capsule().fill(color).frame(
+                width: 3,
+                height: look.wave == .dots ? 3 : look.wave == .line ? 6 : [6, 11, 18, 9, 14, 7][i])
+            }
           }
         }
-      }.frame(width: w - 24, height: 35)
+      }.frame(width: w - 12, height: 35)
       if expanded {
         HStack {
           VStack(alignment: .leading) {

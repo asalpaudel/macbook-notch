@@ -46,7 +46,7 @@ struct Activity: Equatable {
     let next = ActivityKind.allCases.compactMap { Activity.read(folder, $0) }
     guard events != next else { return }
     if let build = next.first(where: { $0.kind == .build }), !events.contains(build),
-      build.state != .running, build.date.timeIntervalSinceNow > -3
+      build.state != .running, build.date.timeIntervalSinceNow > -7
     {
       store.show(
         .init(

@@ -2,44 +2,6 @@ import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct DropZones: View {
-  let session: Session
-  func zone(_ isShare: Bool) -> some View {
-    let active = session.air == isShare
-    return VStack(spacing: 7) {
-      Group {
-        if isShare {
-          AirDropMark().frame(width: 34, height: 34).foregroundStyle(active ? Color.sky : .white)
-        } else {
-          glyph("tray.and.arrow.down.fill", 34, active ? .sky : .white)
-        }
-      }.padding(.bottom, 6)
-      line(isShare ? "AirDrop" : "Add to Shelf", 17, .semibold)
-      line(
-        isShare ? "Share nearby" : "Keep originals in place", 12, .regular,
-        active ? Color(0x98b9d9) : .ash)
-    }.frame(width: isShare ? 162 : 252, height: 145)
-      .background(
-        active ? Color(0x10253d) : Color(0x151517), in: RoundedRectangle(cornerRadius: 20)
-      )
-      .overlay(
-        RoundedRectangle(cornerRadius: 20).stroke(
-          active ? Color.sky : .ash.opacity(0.55),
-          style: StrokeStyle(lineWidth: active ? 1.65 : 1, dash: active ? [] : [4, 4]))
-      )
-      .animation(.easeOut(duration: 0.12), value: active)
-  }
-  var body: some View {
-    ZStack {
-      glyph("tray.fill", 14, .sky).at(32, 18)
-      line("\(session.dropCount) file" + (session.dropCount == 1 ? "" : "s"), 12, .semibold).left(
-        48, 18, 74)
-      line(session.air ? "Release to share" : "Release to add", 12, .medium, .sky).at(390, 18)
-      zone(false).at(143, 113)
-      zone(true).at(362, 113)
-    }
-  }
-}
 struct Thumbnail: View {
   let url: URL
   @State private var image: NSImage?

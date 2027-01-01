@@ -45,7 +45,7 @@ struct WingContent<Default: View>: View {
 struct WidgetPreferences: View {
   @Bindable var session: Session
   var body: some View {
-    Section("Compact widgets") {
+    Group {
       Picker("Left", selection: $session.leftWidget) {
         ForEach(WingWidget.allCases, id: \.self) { Text($0.rawValue) }
       }
@@ -112,10 +112,21 @@ struct ActivityList: View {
           }
         }
         if let meeting = store.agenda.meeting {
-          row(
-            "calendar", .sky, meeting.title,
-            meeting.start.formatted(date: .omitted, time: .shortened)
-          ) { session.open(.today) }
+          TimelineView(.periodic(from: .now, by: 1)) { context in
+            let seconds = Int(ceil(meeting.start.timeIntervalSince(context.date)))
+            let timing = seconds <= 0 ? "Now" : "In " + clock(seconds)
+            row(
+              "calendar", .sky, meeting.title,
+              timing + (meeting.url == nil ? "" : " • Join meeting")
+            ) {
+              if let url = meeting.url {
+                session.close()
+                NSWorkspace.shared.open(url)
+              } else {
+                session.open(.today)
+              }
+            }
+          }
         }
         let remaining = store.data.tasks.filter { !$0.done }.count
         row(

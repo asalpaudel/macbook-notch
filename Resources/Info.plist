@@ -4,8 +4,8 @@
 <key>CFBundleExecutable</key><string>Notch</string>
 <key>CFBundleName</key><string>MacBook Notch</string>
 <key>CFBundleIdentifier</key><string>com.asalpaudel.MacBookNotch</string>
-<key>CFBundleVersion</key><string>8</string>
-<key>CFBundleShortVersionString</key><string>0.3.5</string>
+<key>CFBundleVersion</key><string>9</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Notch</string>
 <key>LSUIElement</key><true/>

@@ -70,3 +70,50 @@ struct QueueTests {
     }
   }
 }
+
+extension QueueTests {
+  @Test func directPlaybackUsesClickedItemAndNoTitleInterpolation() throws {
+    let payload = Data(
+      """
+      {"queue":[
+        {"name":"Same","uri":"spotify:track:0000000000000000000001"},
+        {"name":"Same","uri":"spotify:track:0000000000000000000002"},
+        {"name":"Missing"},
+        {"name":"Restricted","uri":"spotify:track:0000000000000000000003","is_playable":false},
+        {"name":"Local","uri":"spotify:local:artist:title:duration"},
+        {"name":"Invalid","uri":"spotify:track:A;bad"},
+        {"name":"Podcast","uri":"spotify:episode:0000000000000000000004"}]}
+      """.utf8)
+    let items = try PlaybackQueue.spotify(payload)
+    let second = try #require(items[1].selection(for: .spotify))
+    #expect(second != items[0].selection(for: .spotify))
+    #expect(items[1].selection(for: .music) == nil)
+    for index in 2...5 { #expect(items[index].selection(for: .spotify) == nil) }
+    #expect(items[6].selection(for: .spotify) != nil)
+    try second.play { script, data in
+      #expect(script.contains("a.playTrack(target)"))
+      #expect(!script.contains("Same"))
+      #expect(!script.contains("spotify:track:"))
+      #expect(!script.contains("nextTrack"))
+      let uri = data.flatMap { try? JSONDecoder().decode(String.self, from: $0) }
+      #expect(uri == "spotify:track:0000000000000000000002")
+      return Data()
+    }
+    #expect(throws: OperationFailure.self) { try second.play { _, _ in nil } }
+  }
+
+  @Test func playlistRowsCheckPersistentIdentity() throws {
+    let item = QueueTrack(
+      title: "Test", artist: "Band", seconds: 123, musicID: "A43F", playlistIndex: 13)
+    let target = try #require(item.selection(for: .music))
+    #expect(item.selection(for: .spotify) == nil)
+    #expect(item.selection(for: .safari) == nil)
+    #expect(target == .music(id: "A43F", index: 13))
+    try target.play { script, data in
+      #expect(script.contains("t.persistentID() !== target.id"))
+      #expect(script.contains("a.play(t)"))
+      #expect(data != nil)
+      return Data()
+    }
+  }
+}

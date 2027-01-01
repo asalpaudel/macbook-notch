@@ -6,6 +6,8 @@ enum ToolPage: String, Hashable {
   case activities = "Live now"
   case prompt = "Prompter"
   case mixer = "Mixer"
+  case outputs = "Output"
+  case files = "File actions"
 }
 struct ToolsView: View {
   let session: Session
@@ -28,6 +30,8 @@ struct ToolsView: View {
       case .activities: ActivityList(session: session)
       case .prompt: Teleprompter(session: session)
       case .mixer: MixerView(store: session.store)
+      case .outputs: OutputPicker(store: session.store)
+      case .files: DropActions(session: session)
       }
     }
   }
@@ -58,7 +62,7 @@ struct Palette: View {
         items.append(.init(id: id, label: title, icon: icon, kind: kind, run: run))
       }
     }
-    if let answer = Calculation.evaluate(query), answer != query {
+    if let answer = Conversion.evaluate(query) ?? Calculation.evaluate(query), answer != query {
       items.append(
         .init(id: "math", label: "= " + answer, icon: "equal.circle", kind: "Copy answer") {
           store.history.copy(Clip(text: answer))
@@ -69,6 +73,20 @@ struct Palette: View {
     add("timers", "Manage timers", "timer", "Action") { session.tools(.timers) }
     add("activities", "Live activities", "waveform.path.ecg", "Action") {
       session.tools(.activities)
+    }
+    add("outputs", "Switch audio output", "airplayaudio", "Audio", "AirPods speakers") {
+      session.tools(.outputs)
+    }
+    if store.player.track != nil {
+      for minutes in [15, 30, 60] {
+        add("sleep-\(minutes)", "Sleep timer • \(minutes) min", "moon", "Music", "pause") {
+          store.player.scheduleSleep(minutes)
+          session.close()
+        }
+      }
+      if store.player.sleep.end != nil {
+        add("sleep-stop", "Cancel sleep timer", "moon", "Music") { store.player.sleep.cancel() }
+      }
     }
     add("mixer", "App volume mixer", "slider.horizontal.3", "Audio") { session.tools(.mixer) }
     add("prompter", "Teleprompter", "text.alignleft", "Notes") { session.tools(.prompt) }
@@ -111,7 +129,8 @@ struct Palette: View {
       }
     }
     for clip in store.history.clips {
-      add(clip.id.uuidString, clip.text ?? "Image", "clipboard", "Copy clip") {
+      add(clip.id.uuidString, clip.text ?? "Image", "clipboard", "Copy clip", clip.recognized ?? "")
+      {
         store.history.copy(clip)
         session.close()
       }
@@ -123,7 +142,7 @@ struct Palette: View {
     ZStack {
       HStack {
         glyph("magnifyingglass", 14, .ash)
-        TextField("Search or calculate, e.g. 45 × 12%", text: $query).textFieldStyle(.plain)
+        TextField("Search, calculate or convert • 10 km to mi", text: $query).textFieldStyle(.plain)
           .focused($focused)
           .onSubmit { if results.indices.contains(selected) { results[selected].run() } }
           .onChange(of: query) { _, _ in selected = 0 }

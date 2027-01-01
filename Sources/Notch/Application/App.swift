@@ -14,6 +14,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var panel: PanelController!
   var status: NSStatusItem!
+  private var recordingPanel: Panel?
   var events: SystemEvents!
   var developer: NSWindow?
   var settings: NSWindow?
@@ -22,7 +23,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var manualPrivacy = UserDefaults.standard.bool(forKey: "manualPrivacy")
   let banners = BannerMonitor()
   var screenshotsActive = false
-  var count = 0
+  private var heartbeat: Timer?
+  private var monitoring = Cadence(), media = Cadence(), calendar = Cadence(), updates = Cadence()
+  private func scheduleTick(idle: Bool) {
+    guard heartbeat == nil || panel.session.idling != idle else { return }
+    panel.session.idling = idle
+    heartbeat?.invalidate()
+    let timer = Timer(timeInterval: idle ? 5 : 1, repeats: true) { [weak self] _ in self?.tick() }
+    timer.tolerance = idle ? 0.75 : 0.1
+    heartbeat = timer
+    RunLoop.main.add(timer, forMode: .common)
+  }
+  private var needsFastTick: Bool {
+    if store.data.end != nil || !store.timers.isEmpty { return true }
+    if panel.locked || panel.shielded { return false }
+    return panel.session.opened || panel.session.dropping || store.history.enabled
+      || store.jobs.current != nil || !store.mixer.levels.isEmpty || store.developer.active != nil
+      || (panel.active
+        && (panel.session.look.fullScreen || prefs.bool(forKey: "calls")
+          || Messenger.allCases.contains { prefs.bool(forKey: "banner." + $0.rawValue) }
+          || (prefs.bool(forKey: "spectrum") && store.player.track?.playing == true)))
+  }
   var lastMeeting: Date?
   let prefs = UserDefaults.standard
   var store: Store { panel.session.store }
@@ -70,6 +91,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let menu = NSMenu()
     menu.delegate = self
     status.menu = menu
+    panel.session.ruleChanged = { [weak self] in self?.frontChanged() }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(frontChanged), name: NSWorkspace.didActivateApplicationNotification,
+      object: nil)
+    frontChanged()
     applyPrivacy()
     if !prefs.bool(forKey: "didIntroduce") && !panel.shielded {
       prefs.set(true, forKey: "didIntroduce")
@@ -80,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             tab: .music))
       }
     }
-    if !panel.shielded { store.player.refresh() }
+    if !panel.session.suspended { store.player.refresh() }
     store.agenda.refreshCalendar()
     store.agenda.refreshReminders()
     NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main)
@@ -110,10 +136,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       NSWorkspace.shared.notificationCenter.addObserver(
         self, selector: #selector(playerChanged(_:)), name: name, object: nil)
     }
-    let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+    panel.session.wake = { [weak self] in self?.scheduleTick(idle: false) }
+    scheduleTick(idle: false)
     ReleaseManager.shared.checkIfDue()
-    timer.tolerance = 0.1
-    RunLoop.main.add(timer, forMode: .common)
+  }
+  @objc func frontChanged() {
+    guard let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+      id != Bundle.main.bundleIdentifier
+    else { return }
+    let previous = panel.suppressed
+    panel.applyRule(panel.session.rule(for: id))
+    if previous != panel.suppressed {
+      if store.recording.active { applyPrivacy() }
+      if !panel.suppressed { playbackChanged() }
+    }
   }
   @objc func settingsLeft(_ notification: Notification) {
     guard
@@ -142,17 +178,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   private var pendingRefresh: DispatchWorkItem?
   @objc func playbackChanged() {
+    guard !panel.locked else { return }
+    scheduleTick(idle: false)
     pendingRefresh?.cancel()
     let update = DispatchWorkItem { [weak self] in
-      guard let self, !self.panel.locked, !self.panel.shielded, self.panel.active else { return }
+      guard let self, !self.panel.session.suspended else { return }
       self.store.player.refresh()
     }
     pendingRefresh = update
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: update)
   }
+  var canAutoInstall: Bool {
+    guard prefs.bool(forKey: "checkUpdates"), prefs.bool(forKey: "autoInstall"),
+      !panel.locked, !panel.shielded, !panel.session.opened, !panel.session.dropping,
+      !panel.session.inDialog, !panel.trackingMenu, !panel.basket.isVisible,
+      !panel.session.stickies.hasPanels, !NSApp.isActive, NSApp.modalWindow == nil,
+      settings?.isVisible != true, developer?.isVisible != true,
+      !store.recording.active, !store.activeTimer, store.timers.isEmpty, store.jobs.current == nil,
+      store.mixer.levels.isEmpty, store.player.sleep.end == nil,
+      store.player.track?.playing != true,
+      store.history.clips.isEmpty, !store.dirty, !store.saveError,
+      !ProcessInfo.processInfo.isLowPowerModeEnabled
+    else { return false }
+    guard let anyInput = CGEventType(rawValue: UInt32.max) else { return false }
+    return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+      >= 300
+  }
   func tick() {
     guard !panel.locked else { return }
-    count += 1
+    defer { scheduleTick(idle: !needsFastTick) }
+    let now = ProcessInfo.processInfo.systemUptime
     if panel.shielded {
       store.expire(Date())
       if let end = store.data.end, end <= Date() { store.stop() }
@@ -168,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       prefs.bool(forKey: "spectrum") && store.player.track?.playing == true && panel.active
         && !panel.suppressed && panel.session.showsWave
         && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-    if count % 2 == 1 {
+    if monitoring.due(2, at: now) {
       panel.checkFullscreen()
       store.developer.check(store)
     }
@@ -176,15 +231,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       screenshotsActive = prefs.bool(forKey: "screenshots")
       screenshots.enable(screenshotsActive)
     }
-    if panel.active { banners.check(store) }
+    if panel.active && !panel.suppressed { banners.check(store) }
     let browser =
       store.player.source?.browser == true
       || (store.player.automatic && prefs.bool(forKey: "browserDetection"))
     let mediaInterval =
       panel.session.opened && panel.session.tab == .music ? 5 : (browser ? 10 : 30)
-    if count % mediaInterval == 1 && panel.active { store.player.refresh() }
-    if count % 3600 == 0 { ReleaseManager.shared.checkIfDue() }
-    if count % 30 == 1 {
+    if panel.active && !panel.suppressed && media.due(Double(mediaInterval), at: now) {
+      store.player.refresh()
+    }
+    if updates.due(3600, at: now) { ReleaseManager.shared.checkIfDue() }
+    if calendar.due(30, at: now) {
+      ReleaseManager.shared.installIfIdle(self)
       store.agenda.refreshCalendar()
       store.agenda.refreshReminders()
       let hours = prefs.integer(forKey: "cleanup")
@@ -222,6 +280,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let mirrored =
       prefs.bool(forKey: "mirrorPrivacy")
       && NSScreen.screens.contains { CGDisplayIsInMirrorSet($0.displayID) != 0 }
+    if store.recording.active && !manualPrivacy && !mirrored && !panel.locked && panel.active
+      && !panel.suppressed
+    {
+      let strip = recordingPanel ?? Panel()
+      let scale = panel.geom.scale
+      let height = panel.session.compactHeight ?? 33
+      let frame = panel.geom.rect(CGSize(width: 378, height: height))
+      strip.contentView = NSHostingView(
+        rootView: RecordingStrip(recording: store.recording, height: height)
+          .scaleEffect(scale, anchor: .top).frame(
+            width: frame.width, height: frame.height, alignment: .top))
+      strip.setFrame(frame, display: true)
+      strip.orderFrontRegardless()
+      recordingPanel = strip
+    } else {
+      recordingPanel?.orderOut(nil)
+      recordingPanel = nil
+    }
     let hide = manualPrivacy || mirrored || store.recording.active
     if store.recording.active {
       let image = NSImage(
@@ -249,7 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       panel.panel.orderOut(nil)
       panel.basket.orderOut(nil)
       developer?.orderOut(nil)
-      settings?.orderOut(nil)
+      settings?.close()
       screenshots.enable(false)
       screenshotsActive = false
     } else {
@@ -274,6 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     open()
     panel.session.tools(.timers)
   }
+  @objc func pauseRecording() { store.recording.togglePause() }
   @objc func record() {
     if store.recording.active { store.recording.stop() } else { store.recording.start(store) }
   }
@@ -281,7 +358,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     store.mixer.reset()
     store.player.spectrum.update(false)
     store.recording.stop()
+    heartbeat?.invalidate()
+    heartbeat = nil
     panel.locked = true
+    recordingPanel?.orderOut(nil)
     panel.session.levelKeys.clear()
     store.call = nil
     store.notice = nil
@@ -291,7 +371,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   @objc func unlock() {
     panel.locked = false
+    scheduleTick(idle: false)
     reposition()
+    tick()
+  }
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard panel?.session.store.recording.active == true else { return .terminateNow }
+    store.recording.onFinished = { sender.reply(toApplicationShouldTerminate: true) }
+    store.recording.stop()
+    return .terminateLater
   }
   func applicationWillTerminate(_ notification: Notification) {
     panel?.session.levelKeys.stop()
@@ -307,6 +395,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       item.target = self
     }
     if store.recording.active {
+      if !store.recording.changing {
+        add(
+          store.recording.paused ? "Resume recording" : "Pause recording", #selector(pauseRecording)
+        )
+      }
       add("Stop recording", #selector(record))
       return
     }
@@ -352,6 +445,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc func open() {
     if !panel.active { toggle() }
     panel.session.open()
+    panel.checkFullscreen()
     panel.session.held = true
     panel.panel.makeKeyAndOrderFront(nil)
   }
@@ -383,6 +477,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     NSApp.activate(ignoringOtherApps: true)
     developer?.makeKeyAndOrderFront(nil)
   }
+  @objc private func settingsClosed() {
+    NotificationCenter.default.removeObserver(
+      self, name: NSWindow.willCloseNotification, object: settings)
+    settings = nil
+  }
   @objc func configure() {
     if settings == nil {
       let w = NSWindow(
@@ -394,6 +493,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       w.styleMask.remove(.resizable)
       w.center()
       settings = w
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(settingsClosed), name: NSWindow.willCloseNotification, object: w)
     }
     NSApp.activate(ignoringOtherApps: true)
     settings?.makeKeyAndOrderFront(nil)

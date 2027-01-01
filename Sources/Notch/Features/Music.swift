@@ -47,8 +47,11 @@ struct Compact: View {
     let size = session.size
     let countdown = store.activeTimer || !store.timers.isEmpty
     let small: CGFloat = session.compact ? 0.68 : 1
-    Wings(height: size.height) {
-      WingContent(kind: session.leftWidget, store: store) {
+    let bar = session.showLine ? size.height - 28 : size.height
+    Wings(height: bar) {
+      WingContent(
+        kind: session.quiet || session.suspended ? .silent : session.leftWidget, store: store
+      ) {
         if store.jobs.current != nil {
           ProgressView(value: store.jobs.fraction).progressViewStyle(.circular).controlSize(.small)
             .tint(.sky)
@@ -61,7 +64,9 @@ struct Compact: View {
         }
       }
     } right: {
-      WingContent(kind: session.rightWidget, store: store) {
+      WingContent(
+        kind: session.quiet || session.suspended ? .silent : session.rightWidget, store: store
+      ) {
         if store.jobs.current != nil {
           line(store.jobs.fraction.map { "\(Int($0*100))%" } ?? "…", 12, .semibold, .sky)
         } else if let event = store.developer.active {
@@ -77,6 +82,11 @@ struct Compact: View {
           Wave(playing: true, player: store.player).scaleEffect(small)
         }
       }
+    }
+    .frame(height: bar)
+    .frame(height: size.height, alignment: .top)
+    .overlay(alignment: .bottom) {
+      if session.showLine { CompactLyric(player: store.player).padding(.bottom, 4) }
     }
     .contentShape(Rectangle()).onTapGesture(count: 2) { session.perform(GestureSlot.double.action) }
     .onTapGesture {
@@ -226,12 +236,16 @@ struct MusicView: View {
           }
         }
         Divider()
+        Button("Sound output…") { session.tools(.outputs) }
+        if player.track != nil { SleepMenu(player: player) }
         Button("App volume mixer…") { session.tools(.mixer) }
         Button("Disconnect player") { player.select(nil) }
       } label: {
         glyph("airplayaudio", 15, .ash).frame(width: 30, height: 26)
       }
-      .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Choose media source")
+      .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(
+        "Media source, sound output and sleep timer"
+      )
       .at(425, 18)
     }.onChange(of: player.queueSource) { _, source in
       if source == nil && session.musicExtra == .queue { session.musicExtra = nil }

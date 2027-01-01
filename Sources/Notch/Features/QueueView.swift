@@ -7,6 +7,8 @@ struct QueueView: View {
   @State private var loading = true
   @State private var failure: String?
   @State private var refresh = 0
+  @State private var starting: Int?
+  @State private var playbackError: String?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -19,7 +21,9 @@ struct QueueView: View {
             .background(player.tint.opacity(0.15), in: Capsule())
         }
         Spacer()
-        if source == .spotify && !player.spotifyLogin.saved {
+        if let playbackError {
+          line(playbackError, 11, .medium, .peach).help(playbackError)
+        } else if source == .spotify && !player.spotifyLogin.saved {
           chip("Retry saving sign-in", 148, .sun) { Task { await player.spotifyLogin.retrySave() } }
             .help("Session only. Retry saving to your login keychain.")
         }
@@ -27,6 +31,7 @@ struct QueueView: View {
           ProgressView().controlSize(.small).frame(width: 28, height: 28)
         } else {
           tool("Refresh queue", "arrow.clockwise", 12) { refresh += 1 }
+            .disabled(starting != nil)
         }
       }.frame(height: 33)
       if tracks.isEmpty {
@@ -43,13 +48,14 @@ struct QueueView: View {
         ScrollView {
           LazyVStack(spacing: 0) {
             ForEach(tracks.indices, id: \.self) { index in
-              QueueRow(track: tracks[index], index: index, tint: player.tint)
+              row(tracks[index], at: index)
             }
           }
         }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
       }
     }.task(id: refresh) {
       loading = true
+      playbackError = nil
       failure = nil
       do {
         let items = try await player.upcoming(source)
@@ -63,16 +69,66 @@ struct QueueView: View {
       loading = false
     }
   }
+
+  private func row(_ track: QueueTrack, at index: Int) -> some View {
+    let target = track.selection(for: source)
+    let name = "Play " + track.title
+    let tooltip = target == nil ? "Playback unavailable" : name + " in " + source.rawValue
+    return Button {
+      if let target { play(target, at: index) }
+    } label: {
+      QueueRow(
+        track: track, index: index, tint: player.tint, playable: target != nil,
+        starting: starting == index)
+    }
+    .buttonStyle(.plain)
+    .disabled(target == nil || loading || starting != nil)
+    .accessibilityLabel(name + " by " + track.artist)
+    .help(tooltip)
+  }
+
+  private func play(_ target: QueueSelection, at index: Int) {
+    guard starting == nil && !loading else { return }
+    starting = index
+    playbackError = nil
+    let previous = player.track?.key
+    Task { @MainActor in
+      defer { starting = nil }
+      do {
+        try await player.playQueued(target, from: source)
+        try await Task.sleep(for: .milliseconds(650))
+        if previous == player.track?.key && source == player.source { refresh += 1 }
+      } catch is CancellationError {
+        return
+      } catch {
+        playbackError = error.localizedDescription
+      }
+    }
+  }
 }
 
 private struct QueueRow: View {
   let track: QueueTrack
   let index: Int
   let tint: Color
+  let playable: Bool
+  let starting: Bool
+  @State private var hovered = false
 
   var body: some View {
     HStack(spacing: 10) {
       QueueCover(url: track.artwork, index: index, tint: tint)
+        .id(track.artwork)
+        .overlay {
+          if starting || (hovered && playable) {
+            RoundedRectangle(cornerRadius: 6).fill(.black.opacity(0.58))
+            if starting {
+              ProgressView().controlSize(.small)
+            } else {
+              glyph("play.fill", 13)
+            }
+          }
+        }
       VStack(alignment: .leading, spacing: 2) {
         line(track.title, 13.5, .semibold)
         line(track.artist, 11.5, .regular, .ash)
@@ -82,9 +138,13 @@ private struct QueueRow: View {
       }
     }
     .padding(.horizontal, 9).frame(height: 44)
-    .background(index == 0 ? tint.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 11))
-    .accessibilityElement(children: .combine)
-    .help(track.title + " · " + track.artist)
+    .background(
+      tint.opacity(hovered && playable ? 0.19 : (index == 0 ? 0.11 : 0)),
+      in: RoundedRectangle(cornerRadius: 11)
+    )
+    .contentShape(Rectangle())
+    .onHover { hovered = $0 }
+    .animation(.easeOut(duration: 0.12), value: hovered)
   }
 }
 

@@ -19,7 +19,8 @@ final class SystemEvents {
   var device: AudioDeviceID = 0
   private var cycle = ChargeCycle()
   private var source: CFRunLoopSource?
-  var count = 0
+  private var powerCheck = Cadence(), podsCheck = Cadence()
+  private var audioListener: AudioObjectPropertyListenerBlock?
   var warned = false
   var readingPods = false
   init(_ store: Store) {
@@ -30,20 +31,40 @@ final class SystemEvents {
       }, Unmanaged.passUnretained(self).toOpaque())?.takeRetainedValue()
     if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
     power()
+    let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.outputChanged() }
+    var address = outputAddress
+    if AudioObjectAddPropertyListenerBlock(
+      AudioObjectID(kAudioObjectSystemObject), &address, .main, listener) == noErr
+    {
+      audioListener = listener
+    }
+    outputChanged()
   }
-  deinit { if let source { CFRunLoopSourceInvalidate(source) } }
+  private var outputAddress: AudioObjectPropertyAddress {
+    .init(
+      mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+      mElement: 0)
+  }
+  deinit {
+    if let source { CFRunLoopSourceInvalidate(source) }
+    if let audioListener {
+      var address = outputAddress
+      AudioObjectRemovePropertyListenerBlock(
+        AudioObjectID(kAudioObjectSystemObject), &address, .main, audioListener)
+    }
+  }
   func sample() {
-    count += 1
-    if count % 60 == 0 { power() }
+    let now = ProcessInfo.processInfo.systemUptime
+    if powerCheck.due(60, at: now) { power() }
     if UserDefaults.standard.bool(forKey: "pods") {
-      if count % 120 == 1 { refreshPods() }
+      if podsCheck.due(120, at: now) { refreshPods() }
     } else if store.airPods != nil {
       store.airPods = nil
     }
-    guard UserDefaults.standard.bool(forKey: "system") else { return }
-    var address = AudioObjectPropertyAddress(
-      mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal,
-      mElement: 0)
+    if audioListener == nil { outputChanged() }
+  }
+  private func outputChanged() {
+    var address = outputAddress
     var output: AudioDeviceID = 0
     var bytes: UInt32 = 4
     guard
@@ -56,7 +77,9 @@ final class SystemEvents {
       address.mSelector = kAudioObjectPropertyName
       bytes = UInt32(MemoryLayout.size(ofValue: name))
       if AudioObjectGetPropertyData(output, &address, 0, nil, &bytes, &name) == noErr,
-        let title = name?.takeRetainedValue() as String?, device != 0
+        let title = name?.takeRetainedValue() as String?, device != 0,
+        UserDefaults.standard.bool(forKey: "system"),
+        (NSApp.delegate as? AppDelegate)?.panel?.session.suspended != true
       {
         store.flash(.output(title))
         if UserDefaults.standard.bool(forKey: "pods") { refreshPods() }

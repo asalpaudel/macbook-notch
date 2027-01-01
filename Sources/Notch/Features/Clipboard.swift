@@ -18,17 +18,34 @@ struct ClipsView: View {
   let session: Session
   @State private var query = ""
   @State private var pinned = false
-  @State private var images = false
+  @State private var filter = ClipFilter.all
+  @State private var indexing = false
   var body: some View {
     let store = session.store
     let items = store.history.clips.filter {
-      (!images || $0.image != nil) && (!pinned || $0.pinned)
-        && (query.isEmpty || ($0.text ?? "Image").localizedCaseInsensitiveContains(query))
+      filter.includes($0, query: query, pinned: pinned)
     }
     ZStack {
       line("Clipboard", 15, .semibold).left(24, 19, 105)
       if store.history.enabled {
-        tool("Images only", "photo", 14, images ? .sky : .ash) { images.toggle() }.at(330, 19)
+        Menu {
+          Picker("Show", selection: $filter) {
+            ForEach(ClipFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+          }.pickerStyle(.inline)
+          Divider()
+          Button("Recognize text in images on this Mac") { indexing = true }
+            .disabled(
+              indexing || !store.history.clips.contains { $0.image != nil && $0.recognized == nil })
+        } label: {
+          glyph("line.3.horizontal.decrease.circle", 15, filter == .all ? .ash : .sky)
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+          .help("Filter clips and search image text").at(326, 19)
+          .task(id: indexing) {
+            if indexing {
+              await store.history.indexImages()
+              indexing = false
+            }
+          }
         tool("Pinned only", pinned ? "pin.fill" : "pin", 13, pinned ? .sky : .ash) {
           pinned.toggle()
         }.at(359, 19)
@@ -37,8 +54,17 @@ struct ClipsView: View {
         } label: {
           line("Clear", 12, .medium, .sky)
         }.at(420, 19)
-        SearchBar(text: $query, hint: "Search clips").at(230, 57)
-        if items.isEmpty { line("No clips yet", 13, .medium, .ash).at(230, 136) }
+        SearchBar(
+          text: $query,
+          hint: indexing
+            ? "Reading images locally…"
+            : (filter == .all ? "Search clips" : "Search " + filter.rawValue.lowercased())
+        ).at(230, 57)
+        if items.isEmpty {
+          line(
+            store.history.clips.isEmpty ? "No clips yet" : "No matching clips", 13, .medium, .ash
+          ).at(230, 136)
+        }
         ScrollView {
           LazyVStack(spacing: 5) {
             ForEach(items) { clip in
@@ -51,10 +77,10 @@ struct ClipsView: View {
                     Image(nsImage: image).resizable().scaledToFit().frame(width: 25, height: 20)
                   } else {
                     glyph(
-                      clip.text?.hasPrefix("http") == true ? "link" : "text.alignleft", 14, .sky
+                      clip.isLink ? "link" : "text.alignleft", 14, .sky
                     ).frame(width: 25)
                   }
-                  line(clip.text ?? "Image", 13.5, .medium)
+                  line(clip.text ?? clip.recognized?.nonempty ?? "Image", 13.5, .medium)
                   Spacer()
                   glyph(clip.pinned ? "pin.fill" : "doc.on.doc", 13, .sky)
                 }.padding(.horizontal, 11).frame(height: 36).background(

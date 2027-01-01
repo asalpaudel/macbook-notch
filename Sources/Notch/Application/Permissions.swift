@@ -29,16 +29,51 @@ enum PreferencePage: String, CaseIterable {
   }
 }
 
+enum ControlPermission {
+  static var broad: Bool {
+    ProcessInfo.processInfo.isOperatingSystemAtLeast(
+      .init(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+  }
+  static var name: String { broad ? "System & App Protection Override" : "Accessibility" }
+  static var pane: String { broad ? "" : "?Privacy_Accessibility" }
+  static func openSettings() {
+    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security" + pane) {
+      NSWorkspace.shared.open(url)
+    }
+  }
+}
+
 struct PermissionControls: View {
   let session: Session
   @State private var stamp = 0
+  func purpose(_ title: String, _ key: String) -> String {
+    switch key {
+    case "Accessibility":
+      ControlPermission.broad
+        ? "Optional keyboard indicators and banner controls. This override also permits control of the entire Mac and access to sensitive data and keystrokes."
+        : "Optional keyboard indicators, banner mirroring and call controls. Grants broad control of other apps."
+    case "Calendars": "Show upcoming meetings and their join links."
+    case "Reminders": "View and complete items from Today."
+    case "Automation": "Control individual players, browsers or Apple Notes."
+    default:
+      title == "System audio"
+        ? "Optional live waveform and app volume mixer."
+        : "Record the main display after you confirm. No audio."
+    }
+  }
   func row(_ title: String, _ state: String, _ key: String) -> some View {
     HStack {
-      Text(title)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title)
+        Text(purpose(title, key)).font(.caption).foregroundStyle(.secondary).fixedSize(
+          horizontal: false, vertical: true)
+      }
       Spacer()
       Text(state).font(.caption).foregroundStyle(.secondary)
       Button("Manage") {
-        if let url = URL(
+        if key == "Accessibility" {
+          ControlPermission.openSettings()
+        } else if let url = URL(
           string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + key)
         {
           NSWorkspace.shared.open(url)
@@ -49,7 +84,7 @@ struct PermissionControls: View {
   var body: some View {
     Section("System access") {
       let _ = stamp
-      row("Accessibility", AXIsProcessTrusted() ? "Allowed" : "Not allowed", "Accessibility")
+      row(ControlPermission.name, AXIsProcessTrusted() ? "Allowed" : "Not allowed", "Accessibility")
       row(
         "Screen recording", CGPreflightScreenCaptureAccess() ? "Allowed" : "Check access",
         "ScreenCapture")

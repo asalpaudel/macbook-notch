@@ -29,13 +29,14 @@ struct Track: Decodable {
   var key: String { title + "\n" + artist }
 }
 enum Playback {
-  case toggle, next, previous
+  case toggle, next, previous, pause
   case seek(Double)
   case volume(Double)
   case shuffle
   func command(for source: Source) -> String {
     switch self {
     case .toggle: return source.browser ? "v.paused?v.play():v.pause()" : "a.playpause()"
+    case .pause: return source.browser ? "v.pause()" : "a.pause()"
     case .next:
       return source.browser
         ? "document.querySelector('.ytp-next-button')?.click()" : "a.nextTrack()"
@@ -102,7 +103,10 @@ enum MediaBridge {
   var accent = Accent.artwork
   var wave = WaveStyle.bars
   private var artworkTint: Color = .peach
-  var tint: Color { accent == .artwork ? artworkTint : accent.color }
+  var wallpaperTint: Color = .sky
+  var tint: Color {
+    accent == .artwork ? artworkTint : accent == .wallpaper ? wallpaperTint : accent.color
+  }
   let spotifyLogin: SpotifyLogin
   init(spotifyLogin: SpotifyLogin = SpotifyLogin()) {
     self.spotifyLogin = spotifyLogin
@@ -124,9 +128,29 @@ enum MediaBridge {
       }
     }
   }
+  @MainActor func playQueued(_ selection: QueueSelection, from expected: Source) async throws {
+    guard expected == source, expected == queueSource else { throw CancellationError() }
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+      worker.async {
+        continuation.resume(with: Result { try selection.play() })
+      }
+    }
+    guard source == expected else { throw CancellationError() }
+    refresh()
+  }
+
   var queueSource: Source? {
     PlaybackQueue.source(source, configured: spotifyLogin.configured)
   }
+  let sleep = MusicSleep()
+  func scheduleSleep(_ minutes: Int) {
+    guard let target = source else { return }
+    sleep.schedule(minutes: minutes) { [weak self] in
+      guard let self, self.source == target else { return }
+      self.refresh(.pause)
+    }
+  }
+  var lyricAttempt: String?
   var lyrics = [Lyric]()
   let spectrum = Spectrum()
   var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -150,7 +174,9 @@ enum MediaBridge {
     request += 1
     pending = false
     automatic = false
+    if source != s { sleep.cancel() }
     source = s
+    lyricAttempt = nil
     track = nil
     lyrics = []
     art = nil
@@ -174,6 +200,8 @@ enum MediaBridge {
       !NSRunningApplication.runningApplications(withBundleIdentifier: $0.id).isEmpty
     }
     guard let first = running.first else {
+      sleep.cancel()
+      lyricAttempt = nil
       track = nil
       if !lyrics.isEmpty { lyrics = [] }
       art = nil
@@ -203,6 +231,7 @@ enum MediaBridge {
         guard self.request == token else { return }
         self.pending = false
         let changed = t?.key != self.track?.key || self.source != s
+        if self.source != s { self.sleep.cancel() }
         self.source = s
         self.track = t
         self.sampled = Date()
@@ -211,6 +240,7 @@ enum MediaBridge {
           ? "Check active tab and browser permissions."
           : "Start playback or check Automation access."
         if changed {
+          self.lyricAttempt = nil
           self.lyrics = []
           self.artworkTint = .peach
           self.art = nil

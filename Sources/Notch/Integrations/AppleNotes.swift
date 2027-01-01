@@ -56,6 +56,7 @@ extension Session {
 }
 
 final class Stickies: NSObject, NSWindowDelegate {
+  var hasPanels: Bool { !panels.isEmpty }
   private var panels = [UUID: NSPanel]()
   func hide(_ hidden: Bool) {
     for panel in panels.values {

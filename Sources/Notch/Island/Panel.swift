@@ -55,7 +55,7 @@ final class DropContainer: NSView {
       }
       session.dropCount = max(1, sender.draggingPasteboard.pasteboardItems?.count ?? 1)
       session.dropping = true
-      session.air = x > 51
+      session.target = DropTarget(x: x)
     }
     return .copy
   }
@@ -66,9 +66,12 @@ final class DropContainer: NSView {
     defer { session.dropping = false }
     let items = session.store.capture(sender.draggingPasteboard)
     guard !items.isEmpty else { return false }
-    if !basket && session.air {
-      session.store.share(items)
-    } else {
+    switch basket ? .shelf : session.target {
+    case .share: session.store.share(items)
+    case .actions:
+      session.tools(.files)
+      session.dropItems = items
+    case .shelf:
       session.store.data.add(items)
       if !basket { session.open(.shelf) }
     }
@@ -81,18 +84,31 @@ final class PanelController {
   let basket = Panel()
   var geom: Geometry
   var hover = HoverState()
-  var active = true
-  var locked = false
+  var active = true { didSet { syncVisibility() } }
+  var locked = false { didSet { syncVisibility() } }
   var lastX: CGFloat = 0, lastMove: TimeInterval = 0, direction: CGFloat = 0
   var flips = 0
   var monitors: [Any] = []
   var swipe = SwipeGesture()
-  var suppressed = false
-  var shielded = false
+  var suppressed = false { didSet { syncVisibility() } }
+  var shielded = false { didSet { syncVisibility() } }
+  var rule: AppRule = .normal
+  private func syncVisibility() {
+    session.suspended = !active || locked || suppressed || shielded
+    if session.suspended { session.store.player.spectrum.update(false) }
+  }
+  func applyRule(_ next: AppRule) {
+    rule = next
+    session.quiet = rule == .quiet
+    if rule == .hidden && session.opened && !session.inDialog { session.close() }
+    checkFullscreen()
+  }
   func checkFullscreen() {
     let hide =
-      session.look.fullScreen && !session.opened
-      && Fullscreen.active(on: geom.screen)
+      !session.opened
+      && (rule == .hidden
+        || session.look.fullScreen
+          && Fullscreen.active(on: geom.screen))
     guard hide != suppressed else { return }
     suppressed = hide
     if hide {
@@ -114,6 +130,7 @@ final class PanelController {
     session.dismiss = { [weak self] in
       self?.hover.requireExit = true
       self?.panel.resignKey()
+      self?.checkFullscreen()
     }
     session.takeFocus = { [weak self] in self?.panel.makeKey() }
     session.toggleBasket = { [weak self] in self?.toggleBasket() }
@@ -163,6 +180,7 @@ final class PanelController {
       session.profileID = screen.profileID
       session.look = Appearance.load(screen.profileID)
     }
+    session.updateWallpaper(screen)
     session.scale = geom.scale
     session.barHeight = Geometry.barHeight(
       inset: screen.safeAreaInsets.top, visibleTop: screen.frame.maxY - screen.visibleFrame.maxY,
@@ -195,7 +213,8 @@ final class PanelController {
         session.close()
       }
     }
-    if active && !locked && !shielded && event.type == .leftMouseDragged && !basket.isVisible
+    if active && !locked && !shielded && !suppressed && event.type == .leftMouseDragged
+      && !basket.isVisible
       && UserDefaults.standard.bool(forKey: "shake")
     {
       let now = event.timestamp
@@ -256,7 +275,7 @@ final class PanelController {
     if !session.opened
       && (session.store.call != nil || session.store.notice != nil || session.store.hud != nil
         || session.levelKeys.reading != nil
-        || UserDefaults.standard.bool(forKey: "clickOnly"))
+        || rule == .click || UserDefaults.standard.bool(forKey: "clickOnly"))
     {
       hover.since = nil
       return

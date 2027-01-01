@@ -74,12 +74,14 @@ struct VisualTests {
     try shot("music")
     store.player.loadQueue = { _, _ in
       [
-        QueueTrack(title: "Last Light", artist: "April June", seconds: 192),
-        QueueTrack(title: "Longitude", artist: "Juno, Lumen", seconds: 248),
+        QueueTrack(
+          title: "Last Light", artist: "April June", seconds: 192, musicID: "A1", playlistIndex: 1),
+        QueueTrack(
+          title: "Longitude", artist: "Juno, Lumen", seconds: 248, musicID: "A2", playlistIndex: 2),
         QueueTrack(
           title: "Everyone Who Ever Wandered Home (Extended Instrumental Version)",
-          artist: "Mountain Studio Orchestra", seconds: 393),
-        QueueTrack(title: "Coast", artist: "Echo", seconds: 123),
+          artist: "Mountain Studio Orchestra", seconds: 393, musicID: "A3", playlistIndex: 3),
+        QueueTrack(title: "Coast", artist: "Echo", seconds: 123, musicID: "A4", playlistIndex: 4),
       ]
     }
     store.player.source = .music
@@ -99,6 +101,9 @@ struct VisualTests {
     s.close()
     s.compact = true
     try shot("compact")
+    s.liveLyrics = true
+    try shot("single-line")
+    s.liveLyrics = false
     s.compact = false
     s.open(.shelf)
     try shot("shelf")
@@ -110,6 +115,9 @@ struct VisualTests {
     s.dropping = true
     try shot("drop")
     s.dropping = false
+    s.tools(.files)
+    s.dropItems = [temp.appending(path: "Evening.png")]
+    try shot("actions")
     s.open(.today)
     try shot("today")
     s.tools(.palette)
@@ -168,16 +176,20 @@ struct VisualTests {
     try shot("bar-minimal")
     store.player.track = nil
     try shot("bar-idle")
-    let preferences = NSHostingView(
-      rootView: SettingsView(session: s, reposition: {}, refreshShortcut: {}))
-    window.contentView = preferences
-    window.setFrame(CGRect(x: 0, y: 0, width: 754, height: 592), display: true)
-    RunLoop.main.run(until: Date().addingTimeInterval(0.6))
-    preferences.layoutSubtreeIfNeeded()
-    let image = try #require(preferences.bitmapImageRepForCachingDisplay(in: preferences.bounds))
-    preferences.cacheDisplay(in: preferences.bounds, to: image)
-    try image.representation(using: .png, properties: [:])!.write(
-      to: URL(fileURLWithPath: out + "/settings.png"))
+    for page in [PreferencePage.general, .appearance, .privacy] {
+      let preferences = NSHostingView(
+        rootView: SettingsView(session: s, reposition: {}, refreshShortcut: {}, page: page))
+      window.contentView = preferences
+      window.setFrame(CGRect(x: 0, y: 0, width: 754, height: 592), display: true)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+      preferences.layoutSubtreeIfNeeded()
+      let image = try #require(preferences.bitmapImageRepForCachingDisplay(in: preferences.bounds))
+      preferences.cacheDisplay(in: preferences.bounds, to: image)
+      try image.representation(using: .png, properties: [:])!.write(
+        to: URL(
+          fileURLWithPath: out
+            + (page == .general ? "/settings.png" : "/settings-\(page.rawValue).png")))
+    }
   }
 }
 

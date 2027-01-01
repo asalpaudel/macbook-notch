@@ -7,6 +7,7 @@ enum MusicExtra: String {
 
 struct MusicSettings: View {
   let player: Player
+  @Bindable var session: Session
   @AppStorage("browserDetection") var browser = false
   @AppStorage("spotifyTimedLyrics") private var automaticLyrics = false
   @AppStorage("spectrum") var capture = false
@@ -22,9 +23,10 @@ struct MusicSettings: View {
         .font(.caption).foregroundStyle(.secondary)
     }
     Section("Lyrics") {
+      Toggle("Show a lyric below the compact notch", isOn: $session.liveLyrics)
       Toggle("Auto-sync lyrics for Spotify", isOn: $automaticLyrics)
       Text(
-        "While Lyrics is open, send the song title and artist to LRCLIB for timed lyrics. You can also import a local .lrc file."
+        "Auto-sync sends title and artist to LRCLIB when Lyrics is open or the compact lyric is enabled during playback. Leave auto-sync off to use local .lrc files."
       )
       .font(.caption).foregroundStyle(.secondary)
     }

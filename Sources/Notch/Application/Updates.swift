@@ -159,7 +159,15 @@ enum ReleaseInstaller {
       } catch { message = error.localizedDescription }
     }
   }
-  func install() {
+  private var attempted: String?
+  func installIfIdle(_ app: AppDelegate) {
+    guard !busy, let release = available, release.download != nil, attempted != release.tag_name,
+      app.canAutoInstall, ReleaseInstaller.team() != nil
+    else { return }
+    attempted = release.tag_name
+    install(automatic: true)
+  }
+  func install(automatic: Bool = false) {
     guard let release = available, !busy else { return }
     busy = true
     message = "Downloading and verifying…"
@@ -171,6 +179,11 @@ enum ReleaseInstaller {
         guard let app = NSApp.delegate as? AppDelegate, !app.store.recording.active,
           app.store.jobs.current == nil
         else { throw OperationFailure("Finish recording or transferring files first.") }
+        if automatic && !app.canAutoInstall {
+          attempted = nil
+          message = "Waiting for a quiet moment to update."
+          return
+        }
         app.store.flush()
         guard !app.store.saveError else {
           throw OperationFailure("Resolve the local save error first.")
@@ -187,12 +200,20 @@ enum ReleaseInstaller {
 }
 struct UpdateControls: View {
   let manager = ReleaseManager.shared
+  @AppStorage("autoInstall") var install = false
   @AppStorage("checkUpdates") var automatic = false
   var body: some View {
     Section("GitHub releases") {
       LabeledContent("Installed version", value: manager.current)
       Toggle("Check daily for updates", isOn: $automatic).onChange(of: automatic) { _, _ in
+        if !automatic { install = false }
         manager.checkIfDue()
+      }
+      if automatic && ReleaseInstaller.team() != nil {
+        Toggle("Install verified updates and relaunch when idle", isOn: $install)
+        Text(
+          "Waits for five minutes without keyboard or pointer activity. Timers, open windows and transfers delay installation."
+        ).font(.caption).foregroundStyle(.secondary)
       }
       HStack {
         Button("Check now") { manager.check() }.disabled(manager.busy)
