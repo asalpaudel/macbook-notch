@@ -68,6 +68,7 @@ struct SettingsView: View {
       case .appearance: AppearanceControls(session: session, reposition: reposition)
       case .privacy: PermissionControls(session: session)
       case .updates: UpdateControls()
+      case .advanced: SpotifySettings(login: session.store.player.spotifyLogin, advanced: true)
       case .general:
         Section("Startup and shortcuts") {
           LoginControl()

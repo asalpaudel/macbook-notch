@@ -133,18 +133,18 @@ struct MusicView: View {
     ZStack {
       if let t = player.track {
         Wave(playing: t.playing, player: player).at(43, 18)
-        ForEach(MusicExtra.allCases, id: \.self) { extra in
-          tool(
-            extra.rawValue, extra == .lyrics ? "quote.bubble" : "list.bullet", 14,
-            session.musicExtra == extra ? player.tint : .ash
-          ) {
-            session.musicExtra = session.musicExtra == extra ? nil : extra
-          }.at(extra == .lyrics ? 86 : 383, 18)
+        extraButton(.lyrics, "quote.bubble").at(86, 18)
+        if let source = player.queueSource {
+          extraButton(.queue, "list.bullet").at(383, 18)
+          if session.visibleMusicExtra == .queue {
+            QueueView(player: player, source: source)
+              .id(t.key + source.rawValue)
+              .frame(width: 414, height: 166).at(230, 258)
+          }
         }
-        if let mode = session.musicExtra {
-          MusicDetails(session: session, mode: mode, track: t).id(
-            t.key + mode.rawValue + (player.source?.rawValue ?? "")
-          ).frame(width: 410, height: 105).at(230, 230)
+        if session.visibleMusicExtra == .lyrics {
+          LyricsView(session: session, track: t).id(t.key + (player.source?.rawValue ?? ""))
+            .frame(width: 410, height: 105).at(230, 230)
         }
         Button {
           if let url = player.source?.url { NSWorkspace.shared.open(url) }
@@ -225,6 +225,15 @@ struct MusicView: View {
       }
       .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Choose media source")
       .at(425, 18)
+    }.onChange(of: player.queueSource) { _, source in
+      if source == nil && session.musicExtra == .queue { session.musicExtra = nil }
     }
+  }
+  private func extraButton(_ extra: MusicExtra, _ icon: String) -> some View {
+    let selected = session.visibleMusicExtra == extra
+    return tool(extra.rawValue, icon, 14, selected ? player.tint : .ash) {
+      session.musicExtra = selected ? nil : extra
+    }.background(selected ? player.tint.opacity(0.15) : .clear, in: Circle())
+      .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }

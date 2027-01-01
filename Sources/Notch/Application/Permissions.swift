@@ -11,6 +11,7 @@ enum PreferencePage: String, CaseIterable {
   case calendar = "Today"
   case storage = "Shelf & clipboard"
   case privacy = "Permissions"
+  case advanced = "Advanced"
   case updates = "Updates"
   var icon: String {
     switch self {
@@ -22,6 +23,7 @@ enum PreferencePage: String, CaseIterable {
     case .calendar: "calendar"
     case .storage: "tray"
     case .privacy: "hand.raised"
+    case .advanced: "gearshape.2"
     case .updates: "arrow.down.circle"
     }
   }

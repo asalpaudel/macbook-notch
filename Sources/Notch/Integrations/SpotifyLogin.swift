@@ -163,29 +163,71 @@ enum SpotifyOAuth {
 
 struct SpotifySettings: View {
   let login: SpotifyLogin
+  let advanced: Bool
   @AppStorage("spotifyClient") private var client = ""
+  @State private var editingID = false
+  private var configured: Bool { !client.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
   var body: some View {
-    Section("Spotify queue") {
-      if login.connected {
-        LabeledContent("Spotify", value: "Connected for this session")
-        Button("Disconnect Spotify") { login.disconnect() }
-      } else {
-        TextField("Spotify client ID", text: $client).disabled(login.waiting)
-        HStack {
-          Button(login.waiting ? "Cancel" : "Sign in with Spotify") {
-            if login.waiting { login.disconnect() } else { login.connect(client) }
-          }.disabled(client.isEmpty && !login.waiting)
-          Link(
-            "Developer dashboard",
-            destination: URL(string: "https://developer.spotify.com/dashboard")!)
-        }
+    if advanced {
+      Section("Spotify developer setup") {
         Text(
-          "Register this redirect URI for your Spotify app. Playback controls work without signing in."
-        ).font(.caption).foregroundStyle(.secondary)
-        Text(SpotifyOAuth.redirect).font(.system(.caption, design: .monospaced)).textSelection(
-          .enabled)
+          "Optional. Connect your own Spotify app to see Up Next. Desktop playback works without setup."
+        )
+        .font(.callout).foregroundStyle(.secondary)
+        Link(
+          "Open Spotify Developer Dashboard",
+          destination: URL(string: "https://developer.spotify.com/dashboard")!)
+        LabeledContent("Redirect URI") {
+          Text(SpotifyOAuth.redirect).font(.system(.caption, design: .monospaced)).textSelection(
+            .enabled)
+          Button {
+            let board = NSPasteboard.general
+            board.clearContents()
+            board.setString(SpotifyOAuth.redirect, forType: .string)
+          } label: {
+            Image(systemName: "doc.on.doc")
+          }.help("Copy redirect URI").accessibilityLabel("Copy redirect URI")
+        }
+        if configured && !editingID {
+          LabeledContent("Client ID") {
+            Text("Saved").foregroundStyle(.secondary)
+            Button("Edit") { editingID = true }.disabled(login.waiting || login.connected)
+          }
+        } else {
+          TextField(
+            "Client ID",
+            text: Binding(
+              get: { client },
+              set: {
+                editingID = true
+                client = $0
+              }), prompt: Text("Paste your public client ID")
+          )
+          .onSubmit { editingID = false }
+          .disabled(login.waiting || login.connected)
+        }
+        Text("Saved on this Mac. Never paste a client secret.").font(.caption).foregroundStyle(
+          .secondary)
       }
-      if !login.message.isEmpty { Text(login.message).font(.caption) }
+    }
+    if configured || login.connected || login.waiting {
+      Section("Spotify queue") {
+        if login.connected {
+          LabeledContent("Up Next") {
+            Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+          }
+          Button("Disconnect Spotify") { login.disconnect() }
+        } else {
+          Button(login.waiting ? "Cancel" : "Sign in with Spotify") {
+            editingID = false
+            if login.waiting { login.disconnect() } else { login.connect(client) }
+          }
+        }
+        if !login.message.isEmpty { Text(login.message).font(.caption) }
+        Text("Sign-in lasts until you quit MacBook Notch.").font(.caption).foregroundStyle(
+          .secondary)
+      }
     }
   }
 }

@@ -16,8 +16,13 @@ Hover for 200 ms to expand. Move away for 400 ms to collapse, or click outside. 
 - **Privacy mode** hides the notch, basket and sticky notes and pauses clipboard and screenshot collection. Turn it on from the menu bar before presenting. You can opt into automatic privacy for display mirroring. Other apps can share windows or displays without notifying MacBook Notch.
 - **Record main display** starts a silent video only after confirmation, hides the notch and saves to Movies. Stop from the menu bar. Completed recordings are added to Shelf. Check Settings → Permissions if macOS blocks access.
 - **Browser detection** is optional. Choose Automatic as the source and enable Safari and Chrome under Settings → Music to include media in their active tabs.
-- **Spotify sign-in** uses the [authorization code flow with PKCE](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow). Register `http://127.0.0.1:43821/callback` in your [Spotify dashboard](https://developer.spotify.com/dashboard), enter the public client ID in Settings → Music and sign in. The client ID is retained locally. Access and refresh tokens stay in memory and are cleared when you disconnect or quit. Never enter a client secret.
 - **Updates** can check GitHub releases daily when enabled. Installation is an explicit action. The installer checks the signed disk image and app, the signer’s Team ID, bundle identity, Gatekeeper assessment and expected version. Local ad-hoc builds use manual installation.
+
+## Spotify queue
+
+- **First setup** — Open Settings → Advanced. Register `http://127.0.0.1:43821/callback` as a redirect URI in the [Spotify dashboard](https://developer.spotify.com/dashboard). Paste the public client ID into Advanced and choose **Sign in with Spotify**. Never enter a client secret.
+- **Returning users** — Your existing ID stays on this Mac. After quitting the app, sign in again under Settings → Music or Advanced. [Spotify sign-in uses PKCE](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow). Access and refresh tokens stay in memory until disconnection or quit.
+- **Up Next** — The queue button appears when Spotify is connected and selected. The first row highlights the next track. Scroll for more tracks or refresh after changing the queue in Spotify. Spotify receives a queue request when you open or refresh the list or the song changes while it is visible. Cover thumbnails load from Spotify as needed. Apple Music uses local playlist order independently of Spotify.
 
 ## Packaging
 

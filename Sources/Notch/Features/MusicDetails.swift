@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum MusicExtra: String, CaseIterable {
+enum MusicExtra: String {
   case lyrics = "Lyrics"
   case queue = "Up next"
 }
@@ -20,7 +20,7 @@ struct MusicSettings: View {
       Text("Checks media in the active tab. Requires JavaScript from Apple Events in each browser.")
         .font(.caption).foregroundStyle(.secondary)
     }
-    SpotifySettings(login: player.spotifyLogin)
+    SpotifySettings(login: player.spotifyLogin, advanced: false)
   }
 }
 
@@ -70,115 +70,61 @@ enum MusicLookup {
     }
     return Lyric.parse(best?.syncedLyrics ?? "")
   }
-  static func queue(_ source: Source?, token: String) async throws -> [String] {
-    if source == .music {
-      let js = """
-        const a=Application('com.apple.Music');if(!a.running())throw Error();
-        const p=a.currentPlaylist.tracks, start=a.currentTrack.index(), rows=[];
-        for(let i=start;i<Math.min(start+12,p.length);i++) rows.push(p[i].name()+' · '+p[i].artist());
-        JSON.stringify(rows)
-        """
-      guard let data = MediaBridge.run(js) else { throw OperationFailure("No playlist available.") }
-      return try JSONDecoder().decode([String].self, from: data)
-    }
-    guard source == .spotify else { throw OperationFailure("Up next supports Music and Spotify.") }
-    guard !token.isEmpty else {
-      throw OperationFailure("Sign in to Spotify in Settings → Music.")
-    }
-    var req = URLRequest(url: URL(string: "https://api.spotify.com/v1/me/player/queue")!)
-    req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-    struct Entry: Decodable {
-      struct Artist: Decodable { let name: String }
-      let name: String
-      let artists: [Artist]?
-    }
-    struct Response: Decodable { let queue: [Entry] }
-    return try JSONDecoder().decode(Response.self, from: try await fetch(req)).queue.map {
-      $0.name + " · " + ($0.artists?.first?.name ?? "Spotify")
-    }
-  }
 }
-struct MusicDetails: View {
+struct LyricsView: View {
   let session: Session
-  let mode: MusicExtra
   let track: Track
   var lyrics: [Lyric] { player.lyrics }
-  @State private var queue = [String]()
   @State private var message = "Send title and artist to LRCLIB to find timed lyrics."
   @State private var lookup = false
   var player: Player { session.store.player }
   var body: some View {
     VStack(spacing: 6) {
       Divider()
-      if mode == .lyrics {
-        if lyrics.isEmpty {
-          line(message, 12, .medium, .ash)
-          HStack {
-            chip(lookup ? "Searching…" : "Find lyrics", 116, player.tint) { lookup = true }
-              .disabled(lookup)
-            chip("Import .lrc", 112, .sky) {
-              session.choose { urls in
-                guard let url = urls.first,
-                  let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                  size < 1_000_000, let data = try? String(contentsOf: url, encoding: .utf8)
-                else {
-                  message = "Choose a UTF-8 .lrc file under 1 MB."
-                  return
-                }
-                guard player.track?.key == track.key else { return }
-                player.lyrics = Lyric.parse(data)
-                message = "No timed lines in this file."
+      if lyrics.isEmpty {
+        line(message, 12, .medium, .ash)
+        HStack {
+          chip(lookup ? "Searching…" : "Find lyrics", 116, player.tint) { lookup = true }
+            .disabled(lookup)
+          chip("Import .lrc", 112, .sky) {
+            session.choose { urls in
+              guard let url = urls.first,
+                let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                size < 1_000_000, let data = try? String(contentsOf: url, encoding: .utf8)
+              else {
+                message = "Choose a UTF-8 .lrc file under 1 MB."
+                return
               }
-            }.disabled(lookup)
-          }
-        } else {
-          TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-            let index = lyrics.lastIndex { $0.time <= player.position } ?? -1
-            VStack(spacing: 0) {
-              ForEach(max(0, index - 1)..<min(lyrics.count, max(index + 2, 3)), id: \.self) { i in
-                Button {
-                  player.refresh(.seek(lyrics[i].time))
-                } label: {
-                  line(
-                    lyrics[i].text, i == index ? 15 : 12, .semibold, i == index ? player.tint : .ash
-                  ).frame(width: 400, height: 28)
-                }
-              }
+              guard player.track?.key == track.key else { return }
+              player.lyrics = Lyric.parse(data)
+              message = "No timed lines in this file."
             }
-          }
+          }.disabled(lookup)
         }
       } else {
-        line(
-          player.source == .music ? "Next in playlist order" : "Up next", 12, .semibold, player.tint
-        )
-        if queue.isEmpty {
-          line(message, 12, .medium, .ash)
-        } else {
-          ScrollView {
-            VStack(alignment: .leading) {
-              ForEach(queue.indices, id: \.self) { i in
-                line("\(i+1)   " + queue[i], 13, .medium).frame(
-                  maxWidth: .infinity, alignment: .leading)
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+          let index = lyrics.lastIndex { $0.time <= player.position } ?? -1
+          VStack(spacing: 0) {
+            ForEach(max(0, index - 1)..<min(lyrics.count, max(index + 2, 3)), id: \.self) { i in
+              Button {
+                player.refresh(.seek(lyrics[i].time))
+              } label: {
+                line(
+                  lyrics[i].text, i == index ? 15 : 12, .semibold, i == index ? player.tint : .ash
+                ).frame(width: 400, height: 28)
               }
             }
           }
         }
       }
     }.task(id: lookup) {
+      guard lookup else { return }
       do {
-        if mode == .queue {
-          message = "Loading…"
-          queue = try await MusicLookup.queue(
-            player.source,
-            token: player.source == .spotify ? try await player.spotifyLogin.token() : "")
-          message = "No upcoming tracks."
-        } else if lookup {
-          defer { lookup = false }
-          let found = try await MusicLookup.lyrics(track)
-          guard player.track?.key == track.key, !Task.isCancelled else { return }
-          player.lyrics = found
-          message = "No synced lyrics found. Try a local .lrc file."
-        }
+        defer { lookup = false }
+        let found = try await MusicLookup.lyrics(track)
+        guard player.track?.key == track.key, !Task.isCancelled else { return }
+        player.lyrics = found
+        message = "No synced lyrics found. Try a local .lrc file."
       } catch { message = error.localizedDescription }
     }
   }

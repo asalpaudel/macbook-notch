@@ -104,6 +104,11 @@ enum MediaBridge {
   private var artworkTint: Color = .peach
   var tint: Color { accent == .artwork ? artworkTint : accent.color }
   let spotifyLogin = SpotifyLogin()
+  @ObservationIgnored var loadQueue: (Source, String) async throws -> [QueueTrack] = PlaybackQueue
+    .load
+  var queueSource: Source? {
+    PlaybackQueue.source(source, connected: spotifyLogin.connected)
+  }
   var lyrics = [Lyric]()
   let spectrum = Spectrum()
   var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled

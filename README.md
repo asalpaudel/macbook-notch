@@ -15,9 +15,9 @@ Built with SwiftUI and AppKit. Runs on Apple silicon and Intel Macs with macOS 1
 3. Open **MacBook Notch** from Applications. Look for the waveform in the menu bar. The app runs without a Dock icon.
 4. Hover over the top center of your screen. Click the waveform for **Settings → General → Launch at login**.
 
-**First launch** — The 0.3.1 community build is locally signed and has no Apple notarization. macOS may block it. Check the release and read [Apple’s guidance for your specific alert](https://support.apple.com/en-us/102445). Only proceed if you trust the source. Managed Macs may require administrator approval. For updates, quit the app and replace it with the latest download.
+**First launch** — The 0.3.2 community build is locally signed and has no Apple notarization. macOS may block it. Check the release and read [Apple’s guidance for your specific alert](https://support.apple.com/en-us/102445). Only proceed if you trust the source. Managed Macs may require administrator approval. For updates, quit the app and replace it with the latest download.
 
-To check the downloaded disk image, save the matching `.sha256` file in the same directory and run `shasum -a 256 -c MacBook-Notch-0.3.1.dmg.sha256` there. This checks file integrity. It cannot verify publisher identity.
+To check the downloaded disk image, save the matching `.sha256` file in the same directory and run `shasum -a 256 -c MacBook-Notch-0.3.2.dmg.sha256` there. This checks file integrity. It cannot verify publisher identity.
 
 ## Explore the notch
 
@@ -31,6 +31,8 @@ To check the downloaded disk image, save the matching `.sha256` file in the same
 | **Live activities** | Check current playback, transfers, timers and meetings from the menu bar. Get an alert when charging reaches 100%. |
 
 Press **⌘K** with the notch focused to search or run a quick action. **⌘1–5** follow your tab order. **Escape** closes the panel. Set click and swipe actions in **Tabs & gestures**. Choose **Appearance** for compact widgets, the Minimal layout, full-screen hiding and per-display sizing.
+
+**Up Next** shows Apple Music playlist order or your signed-in Spotify queue. For optional Spotify queue access, see [Settings → Advanced](docs/Guide.md#spotify-queue). Standard playback controls work without developer setup.
 
 ## Privacy and performance
 

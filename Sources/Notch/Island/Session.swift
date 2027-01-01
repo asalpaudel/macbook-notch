@@ -55,6 +55,10 @@ enum Surface: Hashable {
     takeFocus?()
   }
   var musicExtra: MusicExtra?
+  var visibleMusicExtra: MusicExtra? {
+    if musicExtra == .queue && store.player.queueSource == nil { return nil }
+    return musicExtra
+  }
   var dropping = false
   var air = false
   var focus = false
@@ -130,7 +134,16 @@ enum Surface: Hashable {
       }
       w = max(w, look.width)
       h = max(h, look.height)
-    case .tab(.music): h = store.player.track == nil ? 182 : (musicExtra == nil ? 231 : 342)
+    case .tab(.music):
+      if store.player.track == nil {
+        h = 182
+      } else {
+        switch visibleMusicExtra {
+        case .queue: h = 398
+        case .lyrics: h = 342
+        case nil: h = 231
+        }
+      }
     case .tab(.shelf): h = 230
     case .tab(.notes): h = large && noteID != nil ? 395 : 253
     case .tab: break

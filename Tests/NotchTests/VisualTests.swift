@@ -47,7 +47,9 @@ struct VisualTests {
       RunLoop.main.run(until: Date().addingTimeInterval(0.65))
       view.layoutSubtreeIfNeeded()
       view.displayIfNeeded()
-      let crop = CGRect(x: 0, y: view.bounds.height - 340, width: view.bounds.width, height: 340)
+      let height: CGFloat = name.hasPrefix("queue") ? 436 : 340
+      let crop = CGRect(
+        x: 0, y: view.bounds.height - height, width: view.bounds.width, height: height)
       let rep = try #require(view.bitmapImageRepForCachingDisplay(in: crop))
       view.cacheDisplay(in: crop, to: rep)
       if name.hasPrefix("bar-"), let height = s.barHeight {
@@ -68,7 +70,23 @@ struct VisualTests {
     store.player.track = Track(
       title: "Amber Skies", artist: "June Vale", playing: true, seconds: 92, total: 227,
       volume: 0.65, shuffle: false, art: "")
+    store.player.source = .spotify
     try shot("music")
+    store.player.loadQueue = { _, _ in
+      [
+        QueueTrack(title: "Last Light", artist: "April June", seconds: 192),
+        QueueTrack(title: "Longitude", artist: "Juno, Lumen", seconds: 248),
+        QueueTrack(
+          title: "Everyone Who Ever Wandered Home (Extended Instrumental Version)",
+          artist: "Mountain Studio Orchestra", seconds: 393),
+        QueueTrack(title: "Coast", artist: "Echo", seconds: 123),
+      ]
+    }
+    store.player.source = .music
+    s.musicExtra = .queue
+    try shot("queue")
+    store.player.source = .spotify
+    try shot("queue-hidden")
     s.musicExtra = .lyrics
     try shot("lyrics")
     s.musicExtra = nil
