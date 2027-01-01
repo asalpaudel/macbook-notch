@@ -9,6 +9,7 @@ enum Surface: Hashable {
 }
 @Observable final class Session {
   let store: Store
+  let levelKeys = LevelKeys()
   var tab: Tab = .music
   var opened = false
   var profileID = ""
@@ -98,6 +99,7 @@ enum Surface: Hashable {
     if store.expandedNotice, store.notice != nil { return .alert }
     if opened, let toolPage { return .tools(toolPage) }
     if opened { return focus && store.activeTimer ? .timer : .tab(tab) }
+    if levelKeys.reading != nil { return .compact }
     if store.call != nil { return .call }
     if store.notice != nil { return .alert }
     if let h = store.hud { return .hud(h) }
@@ -132,6 +134,7 @@ enum Surface: Hashable {
       {
         w = max(w, 310)
       }
+      if levelKeys.reading != nil { w = max(w, 372) }
       w = max(w, look.width)
       h = max(h, look.height)
     case .tab(.music):

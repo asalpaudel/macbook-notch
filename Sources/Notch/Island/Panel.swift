@@ -96,6 +96,7 @@ final class PanelController {
     guard hide != suppressed else { return }
     suppressed = hide
     if hide {
+      session.levelKeys.clear()
       panel.orderOut(nil)
     } else if active && !locked && !shielded {
       panel.orderFrontRegardless()
@@ -254,6 +255,7 @@ final class PanelController {
     if session.dropping || session.inDialog || pressed || trackingMenu { return }
     if !session.opened
       && (session.store.call != nil || session.store.notice != nil || session.store.hud != nil
+        || session.levelKeys.reading != nil
         || UserDefaults.standard.bool(forKey: "clickOnly"))
     {
       hover.since = nil

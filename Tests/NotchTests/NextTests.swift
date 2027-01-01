@@ -37,6 +37,11 @@ struct ResponsiveTests {
       session.store.data.timers = [Countdown(name: "A", end: Date().addingTimeInterval(10))]
       fits()
       session.store.data.timers = nil
+      session.levelKeys.show(.init(kind: .volume, value: 0.3))
+      fits()
+      session.levelKeys.show(.init(kind: .brightness, value: 1))
+      fits()
+      session.levelKeys.clear()
       session.store.hud = .charge(50, true)
       fits()
     }

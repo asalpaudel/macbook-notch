@@ -15,9 +15,9 @@ Built with SwiftUI and AppKit. Runs on Apple silicon and Intel Macs with macOS 1
 3. Open **MacBook Notch** from Applications. Look for the waveform in the menu bar. The app runs without a Dock icon.
 4. Hover over the top center of your screen. Click the waveform for **Settings → General → Launch at login**.
 
-**First launch** — The 0.3.4 community build is locally signed and has no Apple notarization. macOS may block it. Check the release and read [Apple’s guidance for your specific alert](https://support.apple.com/en-us/102445). Only proceed if you trust the source. Managed Macs may require administrator approval. For updates, quit the app and replace it with the latest download.
+**First launch** — The 0.3.5 community build is locally signed and has no Apple notarization. macOS may block it. Check the release and read [Apple’s guidance for your specific alert](https://support.apple.com/en-us/102445). Only proceed if you trust the source. Managed Macs may require administrator approval. For updates, quit the app and replace it with the latest download.
 
-To check the downloaded disk image, save the matching `.sha256` file in the same directory and run `shasum -a 256 -c MacBook-Notch-0.3.4.dmg.sha256` there. This checks file integrity. It cannot verify publisher identity.
+To check the downloaded disk image, save the matching `.sha256` file in the same directory and run `shasum -a 256 -c MacBook-Notch-0.3.5.dmg.sha256` there. This checks file integrity. It cannot verify publisher identity.
 
 ## Explore the notch
 
@@ -32,6 +32,8 @@ To check the downloaded disk image, save the matching `.sha256` file in the same
 
 Press **⌘K** with the notch focused to search or run a quick action. **⌘1–5** follow your tab order. **Escape** closes the panel. Set click and swipe actions in **Tabs & gestures**. Choose **Appearance** for compact widgets, the Minimal layout, full-screen hiding and per-display sizing.
 
+**Volume and brightness** — In **Settings → General**, turn on **Show volume and brightness in the notch**. With Accessibility permission the notch handles supported keyboard presses, including mute and Shift–Option fine adjustments. See [supported devices and fallback behavior](docs/Guide.md#keyboard-indicators).
+
 **Lyrics** follows playback with a local LRC file or optional [LRCLIB](https://lrclib.net/docs) lookup. Auto-sync for Spotify is off by default. When enabled, opening Lyrics sends the title and artist to LRCLIB for each song.
 
 **Up Next** shows Apple Music playlist order or your signed-in Spotify queue. For optional Spotify queue access, see [Settings → Advanced](docs/Guide.md#spotify-queue). The list icon beside the source picker stays available after setup. If prompted, sign in there and look for **Saved in Keychain** in Settings → Music before restarting. **Settings → Music → Disconnect Spotify** removes the saved session. Standard playback controls work without developer setup.
@@ -41,7 +43,7 @@ Press **⌘K** with the notch focused to search or run a quick action. **⌘1–
 - Notes, tasks and file references stay on your Mac. Clearing Shelf leaves original files in place. Clipboard history stays in memory until you turn it off or quit. Sensitive content can still be captured when collection is on.
 - Desktop music control uses Automation. Calendar, Reminders, screen recording and experimental notification mirroring have separate permissions. Review **Settings → Permissions**. Optional services, data locations and protected-note recovery limits are covered in the [guide](docs/Guide.md).
 - The default waveform uses Core Animation. Live frequency analysis and the experimental per-app volume mixer use system audio only when enabled or in use. Both require macOS 14.2 or later. The mixer needs a compatible stereo output. Use **Reset all** to restore normal routing.
-- Playback notifications reduce background checks. Artwork uses small thumbnails, image history has a memory budget and Low Power Mode requests a lower waveform frame rate. Reduce Motion keeps the waveform still. System volume and brightness indicators remain with macOS.
+- Playback notifications reduce background checks. Artwork uses small thumbnails, image history has a memory budget and Low Power Mode requests a lower waveform frame rate. Reduce Motion keeps the waveform still.
 
 ## Build from source
 

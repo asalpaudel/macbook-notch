@@ -39,6 +39,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if let id = prefs.string(forKey: "spotifyClient") {
       Task { @MainActor [login = store.player.spotifyLogin] in await login.restore(id) }
     }
+    let enableKeys = CommandLine.arguments.contains("--enable-level-keys")
+    if enableKeys { prefs.set(true, forKey: "notchLevelKeys") }
+    panel.session.levelKeys.attach(panel)
+    if enableKeys {
+      panel.session.levelKeys.requestAccess()
+      reportLevelStatus()
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(settingsLeft(_:)),
+      name: NSWorkspace.didDeactivateApplicationNotification,
+      object: nil)
     events = SystemEvents(store)
     screenshots = Screenshots(store)
     screenshotsActive = prefs.bool(forKey: "screenshots")
@@ -103,6 +114,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     ReleaseManager.shared.checkIfDue()
     timer.tolerance = 0.1
     RunLoop.main.add(timer, forMode: .common)
+  }
+  @objc func settingsLeft(_ notification: Notification) {
+    guard
+      let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+      app.bundleIdentifier == "com.apple.systempreferences"
+    else { return }
+    refreshLevelKeys()
+  }
+  func applicationDidBecomeActive(_ notification: Notification) { refreshLevelKeys() }
+  private func refreshLevelKeys() {
+    guard let keys = panel?.session.levelKeys, prefs.bool(forKey: "notchLevelKeys"),
+      keys.status != .active || !AXIsProcessTrusted()
+    else { return }
+    keys.configure(true)
+    if CommandLine.arguments.contains("--enable-level-keys") { reportLevelStatus() }
+  }
+  private func reportLevelStatus() {
+    print("Keyboard indicators: " + panel.session.levelKeys.status.rawValue)
+    fflush(stdout)
   }
   @objc func playerChanged(_ note: Notification) {
     guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
@@ -210,6 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     panel.shielded = hide
     panel.session.stickies.hide(hide)
     if hide {
+      panel.session.levelKeys.clear()
       store.mixer.reset()
       store.player.spectrum.update(false)
       store.notice = nil
@@ -251,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     store.player.spectrum.update(false)
     store.recording.stop()
     panel.locked = true
+    panel.session.levelKeys.clear()
     store.call = nil
     store.notice = nil
     panel.session.close()
@@ -262,6 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     reposition()
   }
   func applicationWillTerminate(_ notification: Notification) {
+    panel?.session.levelKeys.stop()
     panel?.session.store.recording.stop()
     panel?.session.store.mixer.reset()
     panel?.session.store.player.spectrum.update(false)
@@ -307,6 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   @objc func toggle() {
     panel.active.toggle()
+    panel.session.levelKeys.clear()
     if panel.active {
       reposition()
     } else {

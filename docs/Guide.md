@@ -18,6 +18,18 @@ Hover for 200 ms to expand. Move away for 400 ms to collapse, or click outside. 
 - **Browser detection** is optional. Choose Automatic as the source and enable Safari and Chrome under Settings → Music to include media in their active tabs.
 - **Updates** can check GitHub releases daily when enabled. Installation is an explicit action. The installer checks the signed disk image and app, the signer’s Team ID, bundle identity, Gatekeeper assessment and expected version. Local ad-hoc builds use manual installation.
 
+## Keyboard indicators
+
+1. Open **Settings → General** and turn on **Show volume and brightness in the notch**. This is off by default.
+2. If prompted, choose **Open Accessibility** and allow MacBook Notch in System Settings. Return to the app and check that **Media keys** says **Active**. If needed, quit and reopen the app. Updates to locally signed builds can require renewed permission.
+3. Use the volume, mute or brightness keys. Hold **Shift–Option** for smaller steps. A percentage and level bar appear beside the camera, then fade after the last press. Turn off the setting or quit the app to restore normal system handling.
+
+The app filters system-defined media events and does not request ordinary typing events for this feature. It sends a supported adjustment directly to the default audio output or the built-in display hosting the notch. It consumes that key press so macOS does not also draw a second indicator. No background polling of levels is needed.
+
+Unsupported devices, other shortcuts, unavailable permissions, a hidden notch and failed adjustments leave the keys with macOS. The app briefly keeps macOS in control after a fallback to avoid overlapping indicators. Control Center changes and keys handled by other utilities are outside this feature. For best results, use only one media key utility at a time.
+
+Built-in brightness uses the private DisplayServices interface when available. A macOS update can change or remove it. External displays and fixed-volume outputs such as some HDMI devices use system handling.
+
 ## Spotify queue
 
 - **First setup** — Open Settings → Advanced. Register `http://127.0.0.1:43821/callback` as a redirect URI in the [Spotify dashboard](https://developer.spotify.com/dashboard). Paste the public client ID into Advanced and choose **Sign in with Spotify**. Never enter a client secret.
@@ -51,7 +63,7 @@ To prepare a distributable build, set `SIGN_IDENTITY` to a Developer ID Applicat
 - **Protected notes** use Touch ID in the app and AES-GCM for the saved title and body. The key is in the login Keychain. You need that key and working Touch ID to reopen the note. Closing the notch or switching tabs relocks it. Remove protection in the editor before exporting, floating or deleting a protected note. Protection cannot recall earlier plaintext copies or backups.
 - **Clips** stores optional clipboard history in memory. The app skips common concealed and transient types. Other sensitive data can still be captured. Turning history off or quitting clears it.
 - **Today** shows the next meeting and a focus timer. To include Google Calendar, [connect the account in macOS](https://support.apple.com/guide/calendar/add-calendars-and-calendar-accounts-icl4308d6701/mac), enable Calendars, then choose a calendar in Settings. The list button switches between local tasks and Apple Reminders. In Reminders mode, adding writes to your default list and completing an item updates Reminders. Existing local tasks stay local. Scroll the task row to see more items.
-- **AirPods** battery reporting is optional. Settings displays the levels macOS publishes for connected headphones. Some devices omit individual earbuds or the case. A connection can show a brief battery readout. The app leaves volume and brightness indicators to macOS.
+- **AirPods** battery reporting is optional. Settings displays the levels macOS publishes for connected headphones. Some devices omit individual earbuds or the case. A connection can show a brief battery readout.
 - **Incoming calls** are experimental. Enable the option under banner mirroring and grant Accessibility. The app looks for a small visible Notification Center window with English incoming-call labels and both call buttons. It checks the buttons again before sending your click. Unsupported calls must be handled in the original app.
 
 ## Developer activity
@@ -75,7 +87,7 @@ Automatic source detection can request Automation access when a supported player
 
 Calendar access is requested when you connect Calendar. The app reads today's non-all-day events and recognizes selected meeting links. Calendar events are read-only. Apple Reminders uses separate permission.
 
-Battery, output device, meeting and timer indicators run locally. macOS handles system volume feedback. The Music tab controls the selected player’s volume. Message previews are experimental and off by default. With Accessibility permission, the app checks visible Notification Center banners and filters for the enabled apps. It does not access message databases. Banner structure and localization vary. Some banners cannot be detected. Opening an alert launches the source app. The X closes only the island preview. Native banners remain enabled. The menu's preview uses a sample message.
+Battery, output device, meeting and timer indicators run locally. The Music tab controls the selected player’s volume. Message previews are experimental and off by default. With Accessibility permission, the app checks visible Notification Center banners and filters for the enabled apps. It does not access message databases. Banner structure and localization vary. Some banners cannot be detected. Opening an alert launches the source app. The X closes only the island preview. Native banners remain enabled. The menu's preview uses a sample message.
 
 Notes, local favorites, shelf references, tasks and timer state live in `~/Library/Application Support/MacBook Notch/library.json`. Only protected note contents are encrypted. File drops reference the originals. Raw text and image drops create files in the adjacent `Drops` directory. Clearing the shelf removes references and leaves files on disk. Use Settings → Show local files to manage them. Downloads and generated files stay in `Shelf output`. Auto-clear applies only to unpinned items in the Tray. Removing a named shelf moves its items back to the Tray. The app has no analytics or account of its own.
 

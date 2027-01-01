@@ -105,6 +105,19 @@ struct Island: View {
         content.frame(width: size.width, height: size.height - (session.banner ? 45 : 0))
           .id(session.surface).transition(
             .opacity.combined(with: .offset(y: reduced ? 0 : -6)))
+        ZStack {
+          if let reading = session.levelKeys.reading {
+            let height = session.inMenuBar ? size.height : 36
+            LevelIndicator(reading: reading, height: height)
+              .frame(width: size.width, height: height)
+              .transition(.opacity)
+          }
+        }
+        .animation(
+          reduced ? nil : .easeInOut(duration: 0.14), value: session.levelKeys.reading != nil
+        )
+        .allowsHitTesting(false)
+        .zIndex(1)
         if session.banner, let n = session.store.notice {
           AlertStrip(session: session, n: n).frame(width: size.width - 30, height: 36).offset(
             y: size.height - 51)
@@ -123,7 +136,7 @@ struct Island: View {
     switch session.surface {
     case .tools(let page): ToolsView(session: session, page: page)
     case .call: if let call = session.store.call { CallControls(call: call) }
-    case .compact: Compact(session: session)
+    case .compact: if session.levelKeys.reading == nil { Compact(session: session) }
     case .hud(.charge(let level, let plugged)):
       Wings(height: session.size.height) {
         ChargingMark(plugged: plugged)

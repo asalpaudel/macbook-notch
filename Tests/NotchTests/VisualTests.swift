@@ -147,6 +147,17 @@ struct VisualTests {
     s.scale = 37.5 / 33
     s.barHeight = 38
     window.setFrame(CGRect(x: 0, y: 0, width: 580, height: 546), display: true)
+    s.levelKeys.show(.init(kind: .volume, value: 0.625))
+    try shot("bar-volume")
+    s.levelKeys.show(.init(kind: .volume, value: 0.625, muted: true))
+    try shot("bar-muted")
+    s.levelKeys.show(.init(kind: .brightness, value: 1))
+    try shot("bar-brightness")
+    s.open(.music)
+    s.levelKeys.show(.init(kind: .brightness, value: 0.375))
+    try shot("brightness-open")
+    s.close()
+    s.levelKeys.clear()
     store.hud = .charge(82, true)
     try shot("bar-charging")
     store.hud = nil

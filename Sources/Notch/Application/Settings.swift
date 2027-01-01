@@ -81,6 +81,7 @@ struct SettingsView: View {
             of: mirrorPrivacy
           ) { _, _ in reposition() }
         }
+        LevelPreferences(keys: session.levelKeys)
         Section("Hover") {
           Toggle("Open only on click", isOn: $clickOnly)
           Slider(value: $delay, in: 0...0.6, step: 0.05) {
