@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       return
     }
     panel = PanelController(screen, store: Store())
+    panel.start(on: screen)
     if let id = prefs.string(forKey: "spotifyClient") {
       Task { @MainActor [login = store.player.spotifyLogin] in await login.restore(id) }
     }
@@ -91,6 +92,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let menu = NSMenu()
     menu.delegate = self
     status.menu = menu
+    panel.suppressionChanged = { [weak self] in
+      guard let self else { return }
+      if self.store.recording.active { self.applyPrivacy() }
+      if !self.panel.session.suspended { self.playbackChanged() }
+    }
     panel.session.ruleChanged = { [weak self] in self?.frontChanged() }
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(frontChanged), name: NSWorkspace.didActivateApplicationNotification,
@@ -122,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     DistributedNotificationCenter.default().addObserver(
       self, selector: #selector(unlock), name: .init("com.apple.screenIsUnlocked"), object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(
-      self, selector: #selector(reposition), name: NSWorkspace.activeSpaceDidChangeNotification,
+      self, selector: #selector(spaceChanged), name: NSWorkspace.activeSpaceDidChangeNotification,
       object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(reposition), name: NSWorkspace.didWakeNotification, object: nil)
@@ -144,12 +150,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
       id != Bundle.main.bundleIdentifier
     else { return }
-    let previous = panel.suppressed
     panel.applyRule(panel.session.rule(for: id))
-    if previous != panel.suppressed {
-      if store.recording.active { applyPrivacy() }
-      if !panel.suppressed { playbackChanged() }
-    }
+  }
+  @objc private func spaceChanged() {
+    guard !panel.locked else { return }
+    if let screen = screen() { panel.position(screen) }
+    frontChanged()
   }
   @objc func settingsLeft(_ notification: Notification) {
     guard
@@ -287,12 +293,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let scale = panel.geom.scale
       let height = panel.session.compactHeight ?? 33
       let frame = panel.geom.rect(CGSize(width: 378, height: height))
-      strip.contentView = NSHostingView(
-        rootView: RecordingStrip(recording: store.recording, height: height)
-          .scaleEffect(scale, anchor: .top).frame(
-            width: frame.width, height: frame.height, alignment: .top))
-      strip.setFrame(frame, display: true)
-      strip.orderFrontRegardless()
+      if strip.frame != frame || strip.contentView == nil {
+        strip.contentView = NSHostingView(
+          rootView: RecordingStrip(recording: store.recording, height: height)
+            .scaleEffect(scale, anchor: .top).frame(
+              width: frame.width, height: frame.height, alignment: .top))
+        strip.setFrame(frame, display: true)
+      }
+      strip.present()
       recordingPanel = strip
     } else {
       recordingPanel?.orderOut(nil)
@@ -382,6 +390,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     return .terminateLater
   }
   func applicationWillTerminate(_ notification: Notification) {
+    recordingPanel?.orderOut(nil)
+    panel?.panel.orderOut(nil)
     panel?.session.levelKeys.stop()
     panel?.session.store.recording.stop()
     panel?.session.store.mixer.reset()

@@ -6,7 +6,26 @@ final class Panel: NSPanel {
   override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
     frameRect
   }
-  init() {
+  enum Role { case notch, basket }
+  static let interactiveLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+  private let role: Role
+  private(set) var overlayGroup: OverlayGroup?
+
+  func present(keepVisible: Bool = OverlayGroup.enabled) {
+    if !isVisible { orderFrontRegardless() }
+    guard role == .notch, keepVisible else {
+      overlayGroup = nil
+      return
+    }
+    if overlayGroup == nil { overlayGroup = OverlayGroup(panel: self) }
+  }
+  override func orderOut(_ sender: Any?) {
+    overlayGroup = nil
+    super.orderOut(sender)
+  }
+
+  init(role: Role = .notch) {
+    self.role = role
     super.init(
       contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
       defer: false)
@@ -14,8 +33,12 @@ final class Panel: NSPanel {
     isOpaque = false
     hasShadow = false
     hidesOnDeactivate = false
-    level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+    isFloatingPanel = role == .notch
+    level = Self.interactiveLevel
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
+    if role == .notch {
+      collectionBehavior.formUnion([.canJoinAllApplications, .fullScreenDisallowsTiling])
+    }
     isReleasedWhenClosed = false
     acceptsMouseMovedEvents = true
     animationBehavior = .none
@@ -81,7 +104,7 @@ final class DropContainer: NSView {
 final class PanelController {
   let session: Session
   let panel = Panel()
-  let basket = Panel()
+  let basket = Panel(role: .basket)
   var geom: Geometry
   var hover = HoverState()
   var active = true { didSet { syncVisibility() } }
@@ -103,25 +126,55 @@ final class PanelController {
     if rule == .hidden && session.opened && !session.inDialog { session.close() }
     checkFullscreen()
   }
+  var suppressionChanged: (() -> Void)?
+  private let fullscreen: (CGRect) -> Bool
+  private var confirmation: DispatchWorkItem?
+
   func checkFullscreen() {
-    let hide =
-      !session.opened
-      && (rule == .hidden
-        || session.look.fullScreen
-          && Fullscreen.active(on: geom.screen))
+    guard !session.opened, rule != .hidden, session.look.fullScreen else {
+      confirmation?.cancel()
+      confirmation = nil
+      setSuppressed(!session.opened && rule == .hidden)
+      return
+    }
+    let target = fullscreen(geom.screen)
+    guard target != suppressed else {
+      confirmation?.cancel()
+      confirmation = nil
+      return
+    }
+    guard confirmation == nil else { return }
+    // WindowServer can report temporary full-display frames while a Space slides.
+    let work = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      self.confirmation = nil
+      guard !self.session.opened, self.rule != .hidden, self.session.look.fullScreen,
+        self.fullscreen(self.geom.screen) == target
+      else { return }
+      self.setSuppressed(target)
+    }
+    confirmation = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
+  }
+  private func setSuppressed(_ hide: Bool) {
     guard hide != suppressed else { return }
     suppressed = hide
     if hide {
       session.levelKeys.clear()
       panel.orderOut(nil)
-    } else if active && !locked && !shielded {
-      panel.orderFrontRegardless()
+    } else if !session.suspended {
+      panel.present()
     }
+    suppressionChanged?()
   }
   private var waitForClick: TimeInterval = 0
   var trackingMenu = false
   private var hoverTimer: Timer?
-  init(_ screen: NSScreen, store: Store) {
+  init(
+    _ screen: NSScreen, store: Store,
+    fullscreen: @escaping (CGRect) -> Bool = Fullscreen.active(on:)
+  ) {
+    self.fullscreen = fullscreen
     geom = Geometry(screen.frame, cameraWidth: 0, top: 0)
     session = Session(store)
     panel.contentView = DropContainer(session)
@@ -134,6 +187,8 @@ final class PanelController {
     }
     session.takeFocus = { [weak self] in self?.panel.makeKey() }
     session.toggleBasket = { [weak self] in self?.toggleBasket() }
+  }
+  func start(on screen: NSScreen) {
     NotificationCenter.default.addObserver(
       self, selector: #selector(menuChanged(_:)), name: NSMenu.didBeginTrackingNotification,
       object: nil)
@@ -181,13 +236,17 @@ final class PanelController {
       session.look = Appearance.load(screen.profileID)
     }
     session.updateWallpaper(screen)
-    session.scale = geom.scale
-    session.barHeight = Geometry.barHeight(
+    if session.scale != geom.scale { session.scale = geom.scale }
+    let height = Geometry.barHeight(
       inset: screen.safeAreaInsets.top, visibleTop: screen.frame.maxY - screen.visibleFrame.maxY,
       pixelScale: screen.backingScaleFactor)
-    panel.setFrame(geom.rect(CGSize(width: 510, height: 480)).integral, display: true)
-    panel.ignoresMouseEvents = true
-    if active && !locked && !shielded && !suppressed { panel.orderFrontRegardless() }
+    if session.barHeight != height { session.barHeight = height }
+    let frame = geom.rect(CGSize(width: 510, height: 480)).integral
+    if panel.frame != frame {
+      panel.setFrame(frame, display: true)
+      panel.ignoresMouseEvents = true
+    }
+    if !session.suspended { panel.present() }
   }
   func toggleBasket() {
     if basket.isVisible {

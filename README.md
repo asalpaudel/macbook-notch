@@ -36,9 +36,9 @@ These previews show MacBook Notch 0.4.0 with fictional data.
 3. Open **MacBook Notch** from Applications. Look for the waveform in the menu bar. The app runs without a Dock icon.
 4. Hover over the top center of your screen. Click the waveform for **Settings → General → Launch at login**.
 
-**First launch** — The 0.4.0 community build is locally signed and has no Apple notarization. macOS may block it. Check the release and read [Apple’s guidance for your specific alert](https://support.apple.com/en-us/102445). Only proceed if you trust the source. Managed Macs may require administrator approval. For updates, quit the app and replace it with the latest download.
+**First launch** — The 0.4.1 community build is locally signed and has no Apple notarization. macOS may block it. Check the release and read [Apple’s guidance for your specific alert](https://support.apple.com/en-us/102445). Only proceed if you trust the source. Managed Macs may require administrator approval. For updates, quit the app and replace it with the latest download.
 
-To check the downloaded disk image, save the matching `.sha256` file in the same directory and run `shasum -a 256 -c MacBook-Notch-0.4.0.dmg.sha256` there. This checks file integrity. It cannot verify publisher identity.
+To check the downloaded disk image, save the matching `.sha256` file in the same directory and run `shasum -a 256 -c MacBook-Notch-0.4.1.dmg.sha256` there. This checks file integrity. It cannot verify publisher identity.
 
 ## Explore the notch
 
@@ -52,6 +52,8 @@ To check the downloaded disk image, save the matching `.sha256` file in the same
 | **Live activities** | Check current playback, transfers, timers and meetings from the menu bar. Get an alert when charging reaches 100%. |
 
 Press **⌘K** with the notch focused to search, run a quick action or convert units like `10 km to mi`. **⌘1–5** follow your tab order. **Escape** closes the panel. Set click and swipe actions in **Tabs & gestures**. Choose **Appearance** for draggable widgets, per-app rules, wallpaper accents, motion presets, the Minimal layout, full-screen hiding and per-display sizing.
+
+**Switching Spaces** — The notch stays anchored while moving between desktops and full-screen apps. To use standard window behavior, turn off **Settings → Appearance → Keep notch visible when switching Spaces**. This feature uses an undocumented macOS API that may change in future versions.
 
 **Volume and brightness** — In **Settings → General**, turn on **Show volume and brightness in the notch**. Supported keyboard presses include mute and Shift–Option fine adjustments. This optional feature requires Accessibility on earlier macOS versions. On macOS 27.3 and later, System & App Protection Override can grant control of the entire Mac and access to all data and keystrokes. Keep the default macOS indicators to avoid granting that access. See [supported devices and fallback behavior](docs/Guide.md#keyboard-indicators).
 

@@ -87,6 +87,7 @@ struct AppearanceControls: View {
   @Bindable var session: Session
   let reposition: () -> Void
   @AppStorage("display") var display = ""
+  @AppStorage(OverlayGroup.preference) private var keepVisible = true
   var body: some View {
     LayoutEditor(session: session)
     Section("Display") {
@@ -98,6 +99,10 @@ struct AppearanceControls: View {
       }.onChange(of: display) { _, _ in reposition() }
       Text("Appearance is saved separately for each display.").font(.caption).foregroundStyle(
         .secondary)
+      Toggle("Keep notch visible when switching Spaces", isOn: $keepVisible)
+        .onChange(of: keepVisible) { _, _ in reposition() }
+        .help(
+          "Uses an optional macOS window grouping API. Turn off to use standard window behavior.")
       Toggle("Hide over full-screen windows", isOn: $session.look.fullScreen)
     }
     Section("Appearance") {
